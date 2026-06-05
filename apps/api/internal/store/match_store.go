@@ -114,7 +114,7 @@ func (s *MatchStore) List(ctx context.Context, f MatchFilter) ([]domain.Match, e
 	}
 	defer rows.Close()
 
-	var matches []domain.Match
+	matches := make([]domain.Match, 0)
 	for rows.Next() {
 		m, err := scanMatch(rows)
 		if err != nil {

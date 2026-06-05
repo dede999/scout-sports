@@ -36,7 +36,7 @@ func (s *StandingsStore) ListByStage(ctx context.Context, stageID string) ([]dom
 	}
 	defer rows.Close()
 
-	var result []domain.Standing
+	result := make([]domain.Standing, 0)
 	for rows.Next() {
 		var (
 			st          domain.Standing
