@@ -7,11 +7,17 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
+
+	"github.com/scout-app/api/internal/db"
+	"github.com/scout-app/api/internal/handler"
+	"github.com/scout-app/api/internal/middleware"
+	"github.com/scout-app/api/internal/store"
 )
 
 func main() {
@@ -22,15 +28,35 @@ func main() {
 
 	cfg := loadConfig()
 
+	pool, err := db.NewPool(context.Background(), cfg.DatabaseURL)
+	if err != nil {
+		slog.Error("connect to database", "error", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+	slog.Info("database connected")
+
+	jwtExpiry, err := time.ParseDuration(cfg.JWTExpiry)
+	if err != nil {
+		jwtExpiry = 24 * time.Hour
+	}
+
+	userStore     := store.NewUserStore(pool)
+	matchStore    := store.NewMatchStore(pool)
+	standingsStore := store.NewStandingsStore(pool)
+
+	authHandler     := handler.NewAuthHandler(userStore, cfg.JWTSecret, jwtExpiry)
+	matchHandler    := handler.NewMatchHandler(matchStore)
+	standingsHandler := handler.NewStandingsHandler(standingsStore)
+
 	r := chi.NewRouter()
 	r.Use(chimiddleware.RequestID)
 	r.Use(chimiddleware.RealIP)
 	r.Use(chimiddleware.Logger)
 	r.Use(chimiddleware.Recoverer)
 	r.Use(chimiddleware.Timeout(30 * time.Second))
-	// TODO: r.Use(middleware.SecurityHeaders)
-	// TODO: r.Use(middleware.RateLimit)
-	// TODO: r.Use(middleware.CORS)
+	r.Use(middleware.SecurityHeaders)
+	r.Use(middleware.CORS(cfg.CORSOrigins))
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -38,15 +64,9 @@ func main() {
 		fmt.Fprintf(w, `{"status":"ok","version":"0.1.0"}`)
 	})
 
-	// TODO: montar rotas por domínio
-	// r.Mount("/v1/sports",       sportHandler.Routes())
-	// r.Mount("/v1/matches",      matchHandler.Routes())
-	// r.Mount("/v1/standings",    standingsHandler.Routes())
-	// r.Mount("/v1/competitions", competitionHandler.Routes())
-	// r.Mount("/v1/fantasy",      fantasyHandler.Routes())
-	// r.Mount("/v1/affiliate",    affiliateHandler.Routes())
-	// r.Mount("/v1/auth",         authHandler.Routes())
-	// r.Handle("/ws",             wsHub.Handler())
+	r.Mount("/v1/auth",      authHandler.Routes(cfg.JWTSecret))
+	r.Mount("/v1/matches",   matchHandler.Routes())
+	r.Mount("/v1/standings", standingsHandler.Routes())
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
@@ -89,17 +109,20 @@ type config struct {
 	RabbitMQURL string
 	JWTSecret   string
 	JWTExpiry   string
+	CORSOrigins []string
 }
 
 func loadConfig() config {
+	origins := getEnv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001")
 	return config{
 		Port:        getEnv("PORT", "8080"),
 		Environment: getEnv("ENVIRONMENT", "development"),
 		DatabaseURL: getEnv("DATABASE_URL", "postgres://scout:scout@localhost:5432/scout_dev?sslmode=disable"),
 		RedisURL:    getEnv("REDIS_URL", "redis://localhost:6379"),
 		RabbitMQURL: getEnv("RABBITMQ_URL", "amqp://scout:scout@localhost:5672/"),
-		JWTSecret:   getEnv("JWT_SECRET", ""),
+		JWTSecret:   getEnv("JWT_SECRET", "dev-secret-troque-em-producao-min-32-chars"),
 		JWTExpiry:   getEnv("JWT_EXPIRY", "24h"),
+		CORSOrigins: strings.Split(origins, ","),
 	}
 }
 
