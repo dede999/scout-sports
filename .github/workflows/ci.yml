@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  backend:
+    name: Backend (Go)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: scout_test
+          POSTGRES_USER: scout
+          POSTGRES_PASSWORD: scout
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.23", cache-dependency-path: apps/api/go.sum }
+      - name: go vet
+        working-directory: apps/api
+        run: go vet ./...
+      - uses: golangci/golangci-lint-action@v6
+        with: { working-directory: apps/api, version: latest }
+      - name: Unit tests
+        working-directory: apps/api
+        run: go test -race -coverprofile=coverage.out ./...
+      - name: Integration tests
+        working-directory: apps/api
+        env:
+          DATABASE_URL: postgres://scout:scout@localhost:5432/scout_test?sslmode=disable
+          REDIS_URL: redis://localhost:6379
+        run: go test -race -tags integration ./test/...
+      - uses: securego/gosec@master
+        with: { args: ./apps/api/... }
+
+  frontend:
+    name: Frontend (Next.js)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: "npm" }
+      - run: npm ci
+      - run: npm run type-check
+      - run: npm run lint
+      - run: npm run test --workspace=apps/scores
+      - run: npm run test --workspace=apps/fantasy
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:8080
+          NEXT_PUBLIC_WS_URL: ws://localhost:8080
+
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    if: github.base_ref == 'main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: "npm" }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e --workspace=apps/scores
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: apps/scores/playwright-report/
+          retention-days: 7
