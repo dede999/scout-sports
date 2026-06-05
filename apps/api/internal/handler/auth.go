@@ -29,6 +29,7 @@ func (h *AuthHandler) Routes(secret string) http.Handler {
 	r.Post("/register", h.register)
 	r.Post("/login", h.login)
 	r.With(middleware.Authenticate(secret)).Get("/me", h.me)
+	r.With(middleware.Authenticate(secret)).Delete("/me", h.deleteAccount)
 	return r
 }
 
@@ -105,4 +106,13 @@ func (h *AuthHandler) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond.JSON(w, http.StatusOK, user)
+}
+
+func (h *AuthHandler) deleteAccount(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.UserID(r.Context())
+	if err := h.users.Delete(r.Context(), userID); err != nil {
+		respond.DomainErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

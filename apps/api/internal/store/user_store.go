@@ -56,6 +56,17 @@ func (s *UserStore) GetByEmail(ctx context.Context, email string) (*domain.User,
 	return &u, hash, err
 }
 
+func (s *UserStore) Delete(ctx context.Context, id string) error {
+	tag, err := s.db.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
 func (s *UserStore) GetByID(ctx context.Context, id string) (*domain.User, error) {
 	var u domain.User
 	err := s.db.QueryRow(ctx, `
