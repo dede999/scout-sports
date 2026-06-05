@@ -1,0 +1,64 @@
+export type MatchStatus = "scheduled"|"live"|"halftime"|"finished"|"postponed"|"cancelled";
+export type MatchEventType =
+  | "goal"|"own_goal"|"yellow"|"red"|"sub"|"penalty_goal"|"full_time"|"half_time"
+  | "homerun"|"grand_slam"|"run_scored"|"strikeout"|"inning_end"
+  | "hat_trick"|"penalty_shot_goal"|"period_end"
+  | "six"|"four"|"wicket"|"run";
+
+export type CelebrationIntensity = "max"|"high"|"medium";
+export type SubscriptionTier = "free"|"pro";
+
+export interface TeamColors { primary: string; secondary: string; }
+
+export interface Team {
+  id: string; sport_id: string; name: string; abbr: string;
+  colors: TeamColors; crest_url: string; arena?: string;
+}
+
+export interface Athlete {
+  id: string; sport_id: string; current_team_id?: string;
+  name: string; position: string; photo_url?: string;
+}
+
+export interface Match {
+  id: string; sport_id: string; competition_id: string; stage_id: string;
+  home_team_id: string; away_team_id: string; scheduled_at: string;
+  status: MatchStatus; score: Record<string,unknown>; clock: Record<string,unknown>;
+  stats?: Record<string,unknown>; series_id?: string;
+  home_team?: Team; away_team?: Team; events?: MatchEvent[];
+}
+
+export interface MatchEvent {
+  id: string; match_id: string; athlete_id?: string; team_id: string;
+  type: MatchEventType; clock_snapshot: Record<string,unknown>;
+  payload?: Record<string,unknown>; created_at: string;
+  team?: Team; athlete?: Athlete;
+}
+
+export interface Standing {
+  id: string; stage_id: string; team_id: string;
+  group_id?: string; division_id?: string;
+  rank_overall: number; rank_in_group?: number; seed?: number;
+  mp: number; w: number; otw?: number; otl?: number; l: number;
+  pts: number; gf: number; ga: number; gd: number;
+  form: string[]; clinched?: "playoff"|"division"|"conference"|"bye";
+  zone_id?: string; wc_rank?: number; bracket_partition?: string;
+  extra_stats?: Record<string,unknown>; team?: Team;
+}
+
+export interface CelebrationEvent {
+  intensity: CelebrationIntensity;
+  labels: Record<string, string>;
+}
+
+export interface User {
+  id: string; email: string;
+  subscription_tier: SubscriptionTier;
+  ads_enabled: boolean; country_code: string;
+}
+
+export interface FantasyTeam {
+  id: string; league_id: string; user_id: string;
+  name: string; colors: TeamColors; crest_preset: string;
+  waiver_priority: number; faab_budget: number; season: number;
+}

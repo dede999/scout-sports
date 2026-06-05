@@ -1,0 +1,9 @@
+{
+  "name": "@scout/config",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./tailwind.config.ts",
+  "dependencies": {
+    "tailwindcss": "^4.0.0"
+  }
+}
