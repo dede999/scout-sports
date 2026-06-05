@@ -37,7 +37,6 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [{ protocol: "https", hostname: "cdn.scout.app" }],
   },
-  experimental: { cacheComponents: true },
 };
 
 export default nextConfig;

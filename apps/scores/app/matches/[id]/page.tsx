@@ -4,7 +4,7 @@ import type { Match, MatchEvent, MatchEventType } from "@scout/shared/types";
 import { fetchMatch } from "@/lib/api";
 import { LiveDot } from "@/components/live-dot";
 
-export const revalidate = 10;
+export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }> };
 

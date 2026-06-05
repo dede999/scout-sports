@@ -1,8 +1,6 @@
 import { fetchMatches } from "@/lib/api";
 import { MatchCard } from "@/components/match-card";
 
-export const revalidate = 30;
-
 export default async function HomePage() {
   const [live, today] = await Promise.all([
     fetchMatches({ status: "live" }),
