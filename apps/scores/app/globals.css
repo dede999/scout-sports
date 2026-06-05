@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+@theme {
+  --color-carbon:  #0e1117;
+  --color-ink:     #141b22;
+  --color-slate:   #1c2730;
+  --color-signal:  #00c896;
+  --color-live:    #00e8b0;
+  --color-alert:   #ff4d4d;
+  --color-gold:    #facc15;
+  --color-frost:   #e8eaf0;
+  --color-blue:    #378add;
+  --color-purple:  #c084fc;
+  --color-orange:  #ff8a4c;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background-color: var(--color-carbon);
+  color: var(--color-frost);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes live-pulse   { 0%,100%{opacity:1} 50%{opacity:.3} }
+@keyframes timer-blink  { 0%,100%{opacity:1} 50%{opacity:.5} }
+@keyframes odd-flash-up   { 0%{background-color:rgba(0,200,150,.3)} 100%{background-color:transparent} }
+@keyframes odd-flash-down { 0%{background-color:rgba(255,77,77,.3)}  100%{background-color:transparent} }
+
+.animate-live-pulse  { animation: live-pulse  1.4s ease-in-out infinite; }
+.animate-timer-blink { animation: timer-blink 0.8s ease-in-out infinite; }
+.animate-odd-up      { animation: odd-flash-up   500ms ease; }
+.animate-odd-down    { animation: odd-flash-down 500ms ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-live-pulse, .animate-timer-blink,
+  .animate-odd-up, .animate-odd-down { animation: none; }
+  .celebration-burst { display: none; }
+}
