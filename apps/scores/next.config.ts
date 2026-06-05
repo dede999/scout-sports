@@ -1,5 +1,14 @@
 import type { NextConfig } from "next";
 
+const isDev = process.env.NODE_ENV === "development";
+
+const connectSrc = [
+  "'self'",
+  "https://api.scout.app",
+  "wss://api.scout.app",
+  isDev ? "http://localhost:8080 ws://localhost:8080" : "",
+].filter(Boolean).join(" ");
+
 const securityHeaders = [
   { key: "X-DNS-Prefetch-Control",  value: "on" },
   { key: "X-Frame-Options",         value: "DENY" },
@@ -14,7 +23,7 @@ const securityHeaders = [
       "script-src 'self' https://pagead2.googlesyndication.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https://cdn.scout.app",
-      "connect-src 'self' wss://api.scout.app https://api.scout.app",
+      `connect-src ${connectSrc}`,
       "frame-src https://googleads.g.doubleclick.net",
       "frame-ancestors 'none'",
     ].join("; "),
