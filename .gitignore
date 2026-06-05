@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+vendor/
+
+# Build outputs
+dist/
+.next/
+out/
+*.exe
+*.test
+
+# Environment
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Go
+*.o
+*.a
+coverage.out
+coverage.html
+
+# Turbo
+.turbo/
+
+# TypeScript generated
+tsconfig.tsbuildinfo
+next-env.d.ts
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test artifacts
+playwright-report/
+test-results/
