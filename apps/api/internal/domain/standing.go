@@ -23,4 +23,5 @@ type Standing struct {
 	BracketPartition *string        `json:"bracket_partition,omitempty"`
 	ExtraStats       map[string]any `json:"extra_stats,omitempty"`
 	Team             *Team          `json:"team,omitempty"`
+	ZoneColor        *string        `json:"zone_color,omitempty"`
 }

@@ -37,12 +37,13 @@ export interface MatchEvent {
 
 export interface Standing {
   id: string; stage_id: string; team_id: string;
-  group_id?: string; division_id?: string;
-  rank_overall: number; rank_in_group?: number; seed?: number;
-  mp: number; w: number; otw?: number; otl?: number; l: number;
-  pts: number; gf: number; ga: number; gd: number;
-  form: string[]; clinched?: "playoff"|"division"|"conference"|"bye";
-  zone_id?: string; wc_rank?: number; bracket_partition?: string;
+  rank_overall?: number; rank_in_group?: number;
+  group_name?: string; seed?: number;
+  played: number; wins: number; draws: number; losses: number;
+  goals_for: number; goals_against: number; goal_diff: number; points: number;
+  form: string[]; clinched: boolean;
+  zone_id?: string; zone_color?: string;
+  wc_rank?: number; bracket_partition?: string;
   extra_stats?: Record<string,unknown>; team?: Team;
 }
 

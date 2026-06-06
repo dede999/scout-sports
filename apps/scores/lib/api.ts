@@ -1,4 +1,4 @@
-import type { Match } from "@scout/shared/types";
+import type { Match, Standing } from "@scout/shared/types";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
@@ -35,4 +35,8 @@ export async function fetchMatches(params: MatchesParams = {}): Promise<Match[]>
 
 export async function fetchMatch(id: string): Promise<Match | null> {
   return get<Match>(`/v1/matches/${id}`, { next: { revalidate: 10 } });
+}
+
+export async function fetchStandings(stageId: string): Promise<Standing[]> {
+  return (await get<Standing[]>(`/v1/standings/${stageId}`, { next: { revalidate: 60 } })) ?? [];
 }
