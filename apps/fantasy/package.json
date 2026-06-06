@@ -3,32 +3,33 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev":        "next dev -p 3001",
-    "build":      "next build",
-    "start":      "next start",
-    "lint":       "next lint",
+    "dev": "next dev -p 3001",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
     "type-check": "tsc --noEmit",
-    "test":       "vitest run",
-    "test:e2e":   "playwright test",
-    "clean":      "rm -rf .next out"
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "clean": "rm -rf .next out"
   },
   "dependencies": {
-    "@scout/ui":     "*",
     "@scout/shared": "*",
+    "@scout/ui": "*",
+    "clsx": "^2.0.0",
     "next": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "zustand":       "^5.0.0",
-    "clsx":          "^2.0.0"
+    "zustand": "^5.0.0"
   },
   "devDependencies": {
-    "@scout/config":          "*",
+    "@playwright/test": "^1.45.0",
+    "@scout/config": "*",
+    "@testing-library/react": "^16.0.0",
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
-    "@testing-library/react": "^16.0.0",
-    "@playwright/test":       "^1.45.0",
-    "vitest":                 "^2.0.0",
-    "typescript":             "^5.4.0"
+    "eslint-config-next": "^16.2.7",
+    "typescript": "^5.4.0",
+    "vitest": "^2.0.0"
   }
 }
