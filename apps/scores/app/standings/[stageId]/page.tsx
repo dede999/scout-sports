@@ -53,16 +53,16 @@ function StandingRow({ s, rank }: { s: Standing; rank: number }) {
 
       {/* Team */}
       <td className="px-2 py-3">
-        <div className="flex items-center gap-2.5">
+        <Link href={`/teams/${s.team_id}`} className="flex items-center gap-2.5 group">
           <span
             className="w-3 h-3 rounded-full shrink-0"
             style={{ backgroundColor: primary }}
           />
-          <span className="text-frost text-sm font-medium leading-none">
+          <span className="text-frost text-sm font-medium leading-none group-hover:text-signal transition-colors">
             {s.team?.name}
           </span>
           <span className="text-frost/30 text-xs hidden sm:inline">{s.team?.abbr}</span>
-        </div>
+        </Link>
       </td>
 
       {/* Points — highlighted */}

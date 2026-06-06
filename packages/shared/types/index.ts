@@ -47,6 +47,28 @@ export interface Standing {
   extra_stats?: Record<string,unknown>; team?: Team;
 }
 
+export interface SeasonCompetition {
+  competition_id: string;
+  competition_name: string;
+  competition_slug: string;
+  finish?: string;
+  final_rank?: number;
+  basic_stats: {
+    played?: number; wins?: number; draws?: number; losses?: number;
+    goals_for?: number; goals_against?: number; points?: number;
+  };
+}
+
+export interface TeamSeasonGroup {
+  season: number;
+  entries: SeasonCompetition[];
+}
+
+export interface TeamHistory {
+  team: Team;
+  history: TeamSeasonGroup[];
+}
+
 export interface CelebrationEvent {
   intensity: CelebrationIntensity;
   labels: Record<string, string>;

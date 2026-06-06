@@ -41,13 +41,15 @@ func main() {
 		jwtExpiry = 24 * time.Hour
 	}
 
-	userStore     := store.NewUserStore(pool)
-	matchStore    := store.NewMatchStore(pool)
+	userStore      := store.NewUserStore(pool)
+	matchStore     := store.NewMatchStore(pool)
 	standingsStore := store.NewStandingsStore(pool)
+	teamStore      := store.NewTeamStore(pool)
 
-	authHandler     := handler.NewAuthHandler(userStore, cfg.JWTSecret, jwtExpiry)
-	matchHandler    := handler.NewMatchHandler(matchStore)
+	authHandler      := handler.NewAuthHandler(userStore, cfg.JWTSecret, jwtExpiry)
+	matchHandler     := handler.NewMatchHandler(matchStore)
 	standingsHandler := handler.NewStandingsHandler(standingsStore)
+	teamHandler      := handler.NewTeamHandler(teamStore)
 
 	r := chi.NewRouter()
 	r.Use(chimiddleware.RequestID)
@@ -67,6 +69,7 @@ func main() {
 	r.Mount("/v1/auth",      authHandler.Routes(cfg.JWTSecret))
 	r.Mount("/v1/matches",   matchHandler.Routes())
 	r.Mount("/v1/standings", standingsHandler.Routes())
+	r.Mount("/v1/teams",     teamHandler.Routes())
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
