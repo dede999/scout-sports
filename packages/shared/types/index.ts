@@ -97,6 +97,8 @@ export interface CompetitionSeason {
   country_code?: string; tier: number;
   stage_id: string; season: number;
   seasons: number[];
+  matches_with_score: number;
+  matches_expected: number;
 }
 
 export interface TopScorer {

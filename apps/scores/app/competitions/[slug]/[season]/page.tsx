@@ -102,7 +102,9 @@ function SideSection({ title, children }: { title: string; children: React.React
 // ─── Season picker ────────────────────────────────────────────────────────────
 
 function SeasonPicker({ slug, current, seasons }: { slug: string; current: number; seasons: number[] }) {
-  const visible = seasons.slice(0, 8);
+  // Always show the 7 most recent seasons + the current one (if not already in that set).
+  const recent = seasons.slice(0, 7);
+  const visible = recent.includes(current) ? recent : [...recent, current].sort((a, b) => b - a);
   return (
     <div className="flex flex-wrap gap-1.5">
       {visible.map(y => (
@@ -142,6 +144,15 @@ export default async function CompetitionPage({ params }: Props) {
 
   const flag = countryFlag(cs.country_code);
 
+  // Data completeness: warn when < 95% of expected matches were imported.
+  // api-football doesn't always have 100% of historical fixtures.
+  const dataIncomplete =
+    cs.matches_expected > 0 &&
+    cs.matches_with_score < cs.matches_expected * 0.95;
+  const completionPct = cs.matches_expected > 0
+    ? Math.round((cs.matches_with_score / cs.matches_expected) * 100)
+    : 100;
+
   return (
     <main className="max-w-6xl mx-auto px-4 py-6">
       {/* Header */}
@@ -168,6 +179,21 @@ export default async function CompetitionPage({ params }: Props) {
           )}
         </div>
       </div>
+
+      {/* Incomplete data warning */}
+      {dataIncomplete && (
+        <div className="flex items-start gap-3 bg-gold/10 border border-gold/20 rounded-xl px-4 py-3 mb-5 text-sm">
+          <span className="text-gold mt-0.5 shrink-0">⚠</span>
+          <div>
+            <span className="text-gold font-medium">Dados incompletos</span>
+            <span className="text-frost/50 ml-2">
+              {cs.matches_with_score} de {cs.matches_expected} partidas importadas ({completionPct}%).
+              A classificação pode não refletir a temporada completa.
+              A fonte de dados não disponibilizou todas as partidas deste ano.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Body — 2 columns on large screens */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6 items-start">

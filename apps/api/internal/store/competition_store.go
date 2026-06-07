@@ -25,14 +25,27 @@ func (s *CompetitionStore) GetSeasonInfo(ctx context.Context, slug string, seaso
 	var cs domain.CompetitionSeason
 
 	err := s.db.QueryRow(ctx, `
-		SELECT c.id, c.name, c.slug, c.country_code, c.tier,
-		       cs.id AS stage_id
+		SELECT c.id, c.name, c.slug, c.country_code, c.tier, cs.id,
+		       COUNT(m.id) FILTER (
+		           WHERE m.status = 'finished'
+		             AND m.score ? 'home' AND m.score ? 'away'
+		       )::int AS matches_with_score,
+		       -- expected = teams*(teams-1) for a full home-and-away round-robin
+		       -- count distinct teams from the stage to derive it
+		       (SELECT (COUNT(DISTINCT t.id) * (COUNT(DISTINCT t.id) - 1))::int
+		        FROM (
+		            SELECT home_team_id AS id FROM matches WHERE stage_id = cs.id
+		            UNION
+		            SELECT away_team_id FROM matches WHERE stage_id = cs.id
+		        ) t)::int AS matches_expected
 		FROM competitions c
 		JOIN competition_stages cs ON cs.competition_id = c.id AND cs.slug = 'main'
+		LEFT JOIN matches m ON m.stage_id = cs.id
 		WHERE c.slug = $1 AND c.season = $2
+		GROUP BY c.id, c.name, c.slug, c.country_code, c.tier, cs.id
 	`, slug, season).Scan(
-		&cs.ID, &cs.Name, &cs.Slug, &cs.CountryCode, &cs.Tier,
-		&cs.StageID,
+		&cs.ID, &cs.Name, &cs.Slug, &cs.CountryCode, &cs.Tier, &cs.StageID,
+		&cs.MatchesWithScore, &cs.MatchesExpected,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, domain.ErrNotFound

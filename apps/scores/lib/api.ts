@@ -48,7 +48,7 @@ export async function fetchTeamHistory(teamId: string): Promise<TeamHistory | nu
 }
 
 export async function fetchCompetitionSeason(slug: string, season: number): Promise<CompetitionSeason | null> {
-  return get<CompetitionSeason>(`/v1/competitions/${slug}/season/${season}`, { next: { revalidate: 3600 } });
+  return get<CompetitionSeason>(`/v1/competitions/${slug}/season/${season}`, { cache: "no-store" });
 }
 
 export async function fetchTopScorers(slug: string, season: number, limit = 20): Promise<TopScorer[]> {

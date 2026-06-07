@@ -154,7 +154,7 @@ func (s *Store) ResolveTeam(ctx context.Context, apiTeamID int, name string) (st
 func (s *Store) EnsureTeam(ctx context.Context, apiTeamID int, name, country, logoURL string) (string, error) {
 	teamID := uuid.NewSHA1(teamNS, []byte(fmt.Sprintf("apifootball:team:%d", apiTeamID))).String()
 	externalIDs, _ := json.Marshal(map[string]any{"apifootball": apiTeamID})
-	colors := `{"primary":"#1C2730","secondary":"#E8EAF0"}`
+	colors := `{"primary":"#6B7280","secondary":"#E8EAF0"}`
 
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO teams (id, sport_id, name, abbr, colors, crest_url, external_ids)

@@ -4,14 +4,16 @@ package domain
 // It contains the competition metadata, the resolved stage UUID, and the full
 // list of seasons available for that competition (for building a season picker).
 type CompetitionSeason struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Slug        string  `json:"slug"`
-	CountryCode *string `json:"country_code,omitempty"`
-	Tier        int     `json:"tier"`
-	StageID     string  `json:"stage_id"`
-	Season      int     `json:"season"`
-	Seasons     []int   `json:"seasons"`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Slug             string  `json:"slug"`
+	CountryCode      *string `json:"country_code,omitempty"`
+	Tier             int     `json:"tier"`
+	StageID          string  `json:"stage_id"`
+	Season           int     `json:"season"`
+	Seasons          []int   `json:"seasons"`
+	MatchesWithScore int     `json:"matches_with_score"` // finished matches that count toward standings
+	MatchesExpected  int     `json:"matches_expected"`   // expected for a full round-robin (0 = unknown)
 }
 
 // TopScorer is one row in the artilheiros ranking.
