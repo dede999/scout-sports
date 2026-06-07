@@ -8,26 +8,37 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 const baseURL = "https://v3.football.api-sports.io"
 
 // Client wraps the api-football v3 HTTP API with built-in rate limiting.
-// The free tier allows 100 req/day; paid tiers allow up to 7 500 req/day.
-// We default to one request every 500 ms (≈ 2 req/s) which is safe for any tier.
 type Client struct {
-	apiKey     string
-	httpClient *http.Client
-	minGap     time.Duration
-	lastCall   time.Time
+	apiKey       string
+	httpClient   *http.Client
+	minGap       time.Duration
+	lastCall     time.Time
+	requestCount atomic.Int64
 }
 
-func NewClient(apiKey string) *Client {
+// RequestCount returns the total number of API requests made by this client.
+func (c *Client) RequestCount() int64 {
+	return c.requestCount.Load()
+}
+
+// NewClient creates a rate-limited api-football client.
+// ratePerMin is requests-per-minute (30 for the Pro plan, 10 for Free).
+func NewClient(apiKey string, ratePerMin int) *Client {
+	if ratePerMin <= 0 {
+		ratePerMin = 30
+	}
+	gap := time.Duration(float64(time.Minute)/float64(ratePerMin)) + 100*time.Millisecond
 	return &Client{
 		apiKey:     apiKey,
 		httpClient: &http.Client{Timeout: 20 * time.Second},
-		minGap:     500 * time.Millisecond,
+		minGap:     gap,
 	}
 }
 
@@ -41,6 +52,7 @@ func (c *Client) get(ctx context.Context, path string, params map[string]string)
 		}
 	}
 	c.lastCall = time.Now()
+	c.requestCount.Add(1)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
 	if err != nil {
@@ -101,6 +113,41 @@ func (c *Client) Statistics(ctx context.Context, fixtureID int) ([]StatisticsIte
 		return nil, fmt.Errorf("api-football parse statistics: %w", err)
 	}
 	return resp.Response, nil
+}
+
+// Events returns all events for a single fixture (goals, cards, subs).
+// Returns an empty slice when the fixture has no events (0-0, no cards).
+func (c *Client) Events(ctx context.Context, fixtureID int) ([]EventItem, error) {
+	body, err := c.get(ctx, "/fixtures/events", map[string]string{
+		"fixture": strconv.Itoa(fixtureID),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var resp Response[EventItem]
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("api-football parse events: %w", err)
+	}
+	return resp.Response, nil
+}
+
+// Team fetches metadata for a single team by its api-football ID.
+// Returns nil, nil when the team is not found.
+func (c *Client) Team(ctx context.Context, teamID int) (*TeamItem, error) {
+	body, err := c.get(ctx, "/teams", map[string]string{
+		"id": strconv.Itoa(teamID),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var resp Response[TeamItem]
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("api-football parse team: %w", err)
+	}
+	if len(resp.Response) == 0 {
+		return nil, nil
+	}
+	return &resp.Response[0], nil
 }
 
 // ─── Stat value helpers ────────────────────────────────────────────────────────

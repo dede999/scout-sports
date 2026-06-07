@@ -54,6 +54,25 @@ type ScoreDetail struct {
 	HalfTime GoalsInfo `json:"halftime"`
 }
 
+// ─── Teams ────────────────────────────────────────────────────────────────────
+
+type TeamItem struct {
+	Team  TeamDetail `json:"team"`
+	Venue VenueInfo  `json:"venue"`
+}
+
+type TeamDetail struct {
+	ID      int    `json:"id"`
+	Name    string `json:"name"`
+	Country string `json:"country"`
+	Logo    string `json:"logo"`
+}
+
+type VenueInfo struct {
+	Name string `json:"name"`
+	City string `json:"city"`
+}
+
 // ─── Match statistics ──────────────────────────────────────────────────────────
 
 type StatisticsItem struct {
@@ -65,6 +84,30 @@ type StatLine struct {
 	Type  string `json:"type"`
 	Value any    `json:"value"` // int | string ("52%") | null
 }
+
+// ─── Events ───────────────────────────────────────────────────────────────────
+
+type EventItem struct {
+	Time     EventTime `json:"time"`
+	Team     TeamRef   `json:"team"`
+	Player   PlayerRef `json:"player"`
+	Assist   PlayerRef `json:"assist"`
+	Type     string    `json:"type"`   // "Goal", "Card", "subst", "Var"
+	Detail   string    `json:"detail"` // "Normal Goal", "Own Goal", "Penalty", "Yellow Card", "Red Card"
+	Comments *string   `json:"comments"`
+}
+
+type EventTime struct {
+	Elapsed int  `json:"elapsed"`
+	Extra   *int `json:"extra"`
+}
+
+type PlayerRef struct {
+	ID   *int   `json:"id"`
+	Name string `json:"name"`
+}
+
+// ─── Stat keys ────────────────────────────────────────────────────────────────
 
 // Known stat type keys returned by api-football
 const (
