@@ -13,6 +13,31 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: "Classificação | Scout" };
 }
 
+// ─── Zone grouping ────────────────────────────────────────────────────────────
+
+type ZoneGroup = {
+  color: string | null;
+  name: string | null;
+  rows: Standing[];
+};
+
+function groupByZone(standings: Standing[]): ZoneGroup[] {
+  const groups: ZoneGroup[] = [];
+  for (const s of standings) {
+    const color = s.zone_color ?? null;
+    const name  = s.zone_name  ?? null;
+    const last  = groups[groups.length - 1];
+    if (last && last.color === color) {
+      last.rows.push(s);
+    } else {
+      groups.push({ color, name, rows: [s] });
+    }
+  }
+  return groups;
+}
+
+// ─── Components ───────────────────────────────────────────────────────────────
+
 function FormDot({ result }: { result: string }) {
   const color =
     result === "W" ? "bg-signal" :
@@ -29,22 +54,41 @@ function FormDot({ result }: { result: string }) {
   );
 }
 
-function StatCell({ value, className = "" }: { value: number; className?: string }) {
-  return (
-    <td className={`px-2 py-3 text-center tabular-nums text-sm text-frost/70 ${className}`}>
-      {value}
-    </td>
-  );
-}
-
-function StandingRow({ s, rank }: { s: Standing; rank: number }) {
+function ZoneRow({
+  s,
+  rank,
+  color,
+  isFirst,
+  isLast,
+}: {
+  s: Standing;
+  rank: number;
+  color: string | null;
+  isFirst: boolean;
+  isLast: boolean;
+}) {
   const primary = (s.team?.colors as { primary?: string } | undefined)?.primary ?? "#555";
-  const isZone = !!s.zone_color;
+
+  // Inline style on <tr>: proven to work with border-collapse collapse.
+  // Left border = zone indicator. Top/bottom borders = group boundaries.
+  // Background tint = subtle zone color fill.
+  // --zone-color CSS var = used by the sweep keyframe animation in globals.css.
+  const rowStyle: React.CSSProperties = color
+    ? {
+        borderLeft:      `3px solid ${color}`,
+        borderTop:    isFirst ? `1px solid ${color}55` : undefined,
+        borderBottom: isLast  ? `1px solid ${color}55` : undefined,
+        backgroundColor: `${color}11`,   // ~7% opacity via hex alpha
+        "--zone-color": color,
+      } as React.CSSProperties
+    : { borderLeft: "3px solid transparent" };
+
+  const sc = "px-2 py-3 text-center tabular-nums text-sm text-frost/70";
 
   return (
     <tr
-      className="border-b border-white/5 hover:bg-white/5 transition-colors"
-      style={isZone ? { borderLeft: `3px solid ${s.zone_color}` } : { borderLeft: "3px solid transparent" }}
+      className={`border-b border-white/5 ${color ? "zone-row" : "plain-row"}`}
+      style={rowStyle}
     >
       {/* Rank */}
       <td className="pl-4 pr-2 py-3 text-center text-sm text-frost/50 w-8 tabular-nums">
@@ -54,10 +98,7 @@ function StandingRow({ s, rank }: { s: Standing; rank: number }) {
       {/* Team */}
       <td className="px-2 py-3">
         <Link href={`/teams/${s.team_id}`} className="flex items-center gap-2.5 group">
-          <span
-            className="w-3 h-3 rounded-full shrink-0"
-            style={{ backgroundColor: primary }}
-          />
+          <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: primary }} />
           <span className="text-frost text-sm font-medium leading-none group-hover:text-signal transition-colors">
             {s.team?.name}
           </span>
@@ -65,17 +106,19 @@ function StandingRow({ s, rank }: { s: Standing; rank: number }) {
         </Link>
       </td>
 
-      {/* Points — highlighted */}
+      {/* Points */}
       <td className="px-2 py-3 text-center tabular-nums text-sm font-bold text-frost w-9">
         {s.points}
       </td>
 
-      <StatCell value={s.played} />
-      <StatCell value={s.wins} />
-      <StatCell value={s.draws} />
-      <StatCell value={s.losses} />
-      <StatCell value={s.goals_for} className="hidden md:table-cell" />
-      <StatCell value={s.goals_against} className="hidden md:table-cell" />
+      <td className={sc}>{s.played}</td>
+      <td className={sc}>{s.wins}</td>
+      <td className={sc}>{s.draws}</td>
+      <td className={sc}>{s.losses}</td>
+      <td className={`${sc} hidden md:table-cell`}>{s.goals_for}</td>
+      <td className={`${sc} hidden md:table-cell`}>{s.goals_against}</td>
+
+      {/* Goal diff */}
       <td className={`px-2 py-3 text-center tabular-nums text-sm hidden md:table-cell ${
         s.goal_diff > 0 ? "text-signal" : s.goal_diff < 0 ? "text-alert" : "text-frost/50"
       }`}>
@@ -94,24 +137,30 @@ function StandingRow({ s, rank }: { s: Standing; rank: number }) {
   );
 }
 
-const ZONE_LABELS: Record<string, string> = {
-  "#00C896": "Libertadores",
-  "#FACC15": "Pré-Libertadores",
-  "#378ADD": "Sul-Americana",
-  "#FF4D4D": "Rebaixamento",
-};
+// ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default async function StandingsPage({ params }: Props) {
   const { stageId } = await params;
   const standings = await fetchStandings(stageId);
 
+  const groups = groupByZone(standings);
+
+  // Pre-compute per-row offsets (avoids mutable state inside JSX map)
+  let offset = 0;
+  const groupedWithOffsets = groups.map(group => {
+    const start = offset;
+    offset += group.rows.length;
+    return { group, start };
+  });
+
+  // Unique zones in appearance order for the legend
   const zones = Array.from(
     new Map(
       standings
-        .filter(s => s.zone_color)
-        .map(s => [s.zone_color!, s.zone_color!])
+        .filter(s => s.zone_color && s.zone_name)
+        .map(s => [s.zone_color!, s.zone_name!])
     ).entries()
-  ).map(([color]) => ({ color, label: ZONE_LABELS[color] ?? "" }));
+  ).map(([color, name]) => ({ color, name }));
 
   return (
     <main className="max-w-3xl mx-auto px-4 py-6">
@@ -128,19 +177,22 @@ export default async function StandingsPage({ params }: Props) {
         </div>
       </div>
 
-      {/* Table */}
       {standings.length === 0 ? (
-        <p className="text-frost/40 text-sm py-8 text-center">
-          Classificação indisponível.
-        </p>
+        <div className="py-16 flex flex-col items-center gap-3 text-center">
+          <p className="text-frost/40 text-sm">Classificação não calculada para esta temporada.</p>
+          <p className="text-frost/25 text-xs max-w-xs leading-relaxed">
+            Os dados de classificação são gerados automaticamente pelo worker.
+            Temporadas históricas ainda não foram processadas.
+          </p>
+        </div>
       ) : (
         <div className="bg-ink rounded-xl overflow-hidden">
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-white/10">
                 <th className="pl-4 pr-2 py-2.5 text-center text-xs text-frost/30 font-medium w-8">#</th>
-                <th className="px-2 py-2.5 text-left text-xs text-frost/30 font-medium">Time</th>
-                <th className="px-2 py-2.5 text-center text-xs text-frost font-semibold w-9">P</th>
+                <th className="px-2 py-2.5 text-left   text-xs text-frost/30 font-medium">Time</th>
+                <th className="px-2 py-2.5 text-center text-xs text-frost    font-semibold w-9">P</th>
                 <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">J</th>
                 <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">V</th>
                 <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">E</th>
@@ -152,21 +204,33 @@ export default async function StandingsPage({ params }: Props) {
               </tr>
             </thead>
             <tbody>
-              {standings.map((s, i) => (
-                <StandingRow key={s.id} s={s} rank={s.rank_overall ?? i + 1} />
-              ))}
+              {groupedWithOffsets.flatMap(({ group, start }) =>
+                group.rows.map((s, ri) => (
+                  <ZoneRow
+                    key={s.id}
+                    s={s}
+                    rank={start + ri + 1}
+                    color={group.color}
+                    isFirst={ri === 0}
+                    isLast={ri === group.rows.length - 1}
+                  />
+                ))
+              )}
             </tbody>
           </table>
         </div>
       )}
 
-      {/* Zone legend */}
+      {/* Zone legend — names come from the DB via zone_name */}
       {zones.length > 0 && (
-        <div className="flex flex-wrap gap-x-5 gap-y-2 mt-4">
+        <div className="flex flex-wrap gap-x-5 gap-y-2 mt-4 px-1">
           {zones.map(z => (
             <div key={z.color} className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: z.color }} />
-              <span className="text-frost/40 text-xs">{z.label}</span>
+              <span
+                className="w-0.5 h-3.5 rounded-full"
+                style={{ backgroundColor: z.color }}
+              />
+              <span className="text-frost/40 text-xs">{z.name}</span>
             </div>
           ))}
         </div>

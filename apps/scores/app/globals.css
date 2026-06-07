@@ -39,3 +39,34 @@ body {
   .animate-odd-up, .animate-odd-down { animation: none; }
   .celebration-burst { display: none; }
 }
+
+/* ── Standings zone rows ────────────────────────────────────────── */
+
+/* Sweep gradient: pre-positioned off-screen left, sweeps right on hover */
+@keyframes zone-sweep {
+  from { background-position: -60% 50%; }
+  to   { background-position: 160% 50%; }
+}
+
+tr.zone-row {
+  /* Gradient pre-loaded but invisible (off-screen left) */
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.07) 50%,
+    transparent 100%
+  );
+  background-size: 60% 100%;
+  background-repeat: no-repeat;
+  background-position: -60% 50%;
+}
+
+tr.zone-row:hover {
+  animation: zone-sweep 0.7s ease-out forwards;
+}
+
+tr.plain-row:hover { background-color: rgba(255, 255, 255, 0.025); }
+
+@media (prefers-reduced-motion: reduce) {
+  tr.zone-row:hover { animation: none; }
+}
