@@ -76,23 +76,32 @@ const (
 	EventRun    MatchEventType = "run"
 )
 
+type CompetitionMeta struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Slug        string  `json:"slug"`
+	CountryCode *string `json:"country_code,omitempty"`
+	Tier        int     `json:"tier"`
+}
+
 type Match struct {
-	ID            string         `json:"id"`
-	SportID       string         `json:"sport_id"`
-	CompetitionID string         `json:"competition_id"`
-	StageID       string         `json:"stage_id"`
-	HomeTeamID    string         `json:"home_team_id"`
-	AwayTeamID    string         `json:"away_team_id"`
-	ScheduledAt   time.Time      `json:"scheduled_at"`
-	Status        MatchStatus    `json:"status"`
-	Score         map[string]any `json:"score"`
-	Clock         map[string]any `json:"clock"`
-	Stats         map[string]any `json:"stats,omitempty"`
-	ExternalID    string         `json:"external_id,omitempty"`
-	SeriesID      *string        `json:"series_id,omitempty"`
-	HomeTeam      *Team          `json:"home_team,omitempty"`
-	AwayTeam      *Team          `json:"away_team,omitempty"`
-	Events        []MatchEvent   `json:"events,omitempty"`
+	ID            string           `json:"id"`
+	SportID       string           `json:"sport_id"`
+	CompetitionID string           `json:"competition_id"`
+	StageID       string           `json:"stage_id"`
+	HomeTeamID    string           `json:"home_team_id"`
+	AwayTeamID    string           `json:"away_team_id"`
+	ScheduledAt   time.Time        `json:"scheduled_at"`
+	Status        MatchStatus      `json:"status"`
+	Score         map[string]any   `json:"score"`
+	Clock         map[string]any   `json:"clock"`
+	Stats         map[string]any   `json:"stats,omitempty"`
+	ExternalID    string           `json:"external_id,omitempty"`
+	SeriesID      *string          `json:"series_id,omitempty"`
+	HomeTeam      *Team            `json:"home_team,omitempty"`
+	AwayTeam      *Team            `json:"away_team,omitempty"`
+	Events        []MatchEvent     `json:"events,omitempty"`
+	Competition   *CompetitionMeta `json:"competition,omitempty"`
 }
 
 type MatchEvent struct {

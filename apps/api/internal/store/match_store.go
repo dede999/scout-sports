@@ -26,6 +26,7 @@ type MatchFilter struct {
 	DateEnd       *time.Time
 	CompetitionID string
 	Limit         int
+	OrderDesc     bool
 }
 
 const matchSelectCols = `
@@ -33,21 +34,26 @@ const matchSelectCols = `
 	m.home_team_id, m.away_team_id, m.scheduled_at, m.status,
 	m.score, m.clock, m.stats, m.external_id, m.series_id,
 	ht.id, ht.name, ht.abbr, ht.colors, ht.crest_url,
-	at.id, at.name, at.abbr, at.colors, at.crest_url`
+	at.id, at.name, at.abbr, at.colors, at.crest_url,
+	c.id, c.name, c.slug, c.country_code, c.tier`
 
 const matchJoins = `
 	FROM matches m
 	JOIN teams ht ON ht.id = m.home_team_id
-	JOIN teams at ON at.id = m.away_team_id`
+	JOIN teams at ON at.id = m.away_team_id
+	LEFT JOIN competitions c ON c.id = m.competition_id`
 
 func scanMatch(row pgx.Row) (*domain.Match, error) {
 	var (
-		m                          domain.Match
-		ht, at                     domain.Team
+		m                            domain.Match
+		ht, at                       domain.Team
 		scoreRaw, clockRaw, statsRaw json.RawMessage
-		htColorsRaw, atColorsRaw   json.RawMessage
-		externalID, seriesID       *string
-		htCrestURL, atCrestURL     *string
+		htColorsRaw, atColorsRaw     json.RawMessage
+		externalID, seriesID         *string
+		htCrestURL, atCrestURL       *string
+		compID, compName, compSlug   *string
+		compCountry                  *string
+		compTier                     *int
 	)
 	err := row.Scan(
 		&m.ID, &m.SportID, &m.CompetitionID, &m.StageID,
@@ -55,6 +61,7 @@ func scanMatch(row pgx.Row) (*domain.Match, error) {
 		&scoreRaw, &clockRaw, &statsRaw, &externalID, &seriesID,
 		&ht.ID, &ht.Name, &ht.Abbr, &htColorsRaw, &htCrestURL,
 		&at.ID, &at.Name, &at.Abbr, &atColorsRaw, &atCrestURL,
+		&compID, &compName, &compSlug, &compCountry, &compTier,
 	)
 	if err != nil {
 		return nil, err
@@ -76,6 +83,18 @@ func scanMatch(row pgx.Row) (*domain.Match, error) {
 	}
 	m.HomeTeam = &ht
 	m.AwayTeam = &at
+	if compID != nil {
+		comp := domain.CompetitionMeta{
+			ID:          *compID,
+			Name:        *compName,
+			Slug:        *compSlug,
+			CountryCode: compCountry,
+		}
+		if compTier != nil {
+			comp.Tier = *compTier
+		}
+		m.Competition = &comp
+	}
 	return &m, nil
 }
 
@@ -105,8 +124,12 @@ func (s *MatchStore) List(ctx context.Context, f MatchFilter) ([]domain.Match, e
 		limit = f.Limit
 	}
 
-	query := fmt.Sprintf("SELECT %s %s %s ORDER BY m.scheduled_at ASC LIMIT %d",
-		matchSelectCols, matchJoins, where, limit)
+	order := "ASC"
+	if f.OrderDesc {
+		order = "DESC"
+	}
+	query := fmt.Sprintf("SELECT %s %s %s ORDER BY m.scheduled_at %s LIMIT %d",
+		matchSelectCols, matchJoins, where, order, limit)
 
 	rows, err := s.db.Query(ctx, query, args...)
 	if err != nil {

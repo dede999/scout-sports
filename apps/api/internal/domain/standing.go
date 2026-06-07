@@ -24,4 +24,5 @@ type Standing struct {
 	ExtraStats       map[string]any `json:"extra_stats,omitempty"`
 	Team             *Team          `json:"team,omitempty"`
 	ZoneColor        *string        `json:"zone_color,omitempty"`
+	ZoneName         *string        `json:"zone_name,omitempty"`
 }

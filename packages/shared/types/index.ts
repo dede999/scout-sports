@@ -20,12 +20,18 @@ export interface Athlete {
   name: string; position: string; photo_url?: string;
 }
 
+export interface CompetitionMeta {
+  id: string; name: string; slug: string;
+  country_code?: string; tier: number;
+}
+
 export interface Match {
   id: string; sport_id: string; competition_id: string; stage_id: string;
   home_team_id: string; away_team_id: string; scheduled_at: string;
   status: MatchStatus; score: Record<string,unknown>; clock: Record<string,unknown>;
   stats?: Record<string,unknown>; series_id?: string;
   home_team?: Team; away_team?: Team; events?: MatchEvent[];
+  competition?: CompetitionMeta;
 }
 
 export interface MatchEvent {
@@ -42,7 +48,7 @@ export interface Standing {
   played: number; wins: number; draws: number; losses: number;
   goals_for: number; goals_against: number; goal_diff: number; points: number;
   form: string[]; clinched: boolean;
-  zone_id?: string; zone_color?: string;
+  zone_id?: string; zone_color?: string; zone_name?: string;
   wc_rank?: number; bracket_partition?: string;
   extra_stats?: Record<string,unknown>; team?: Team;
 }

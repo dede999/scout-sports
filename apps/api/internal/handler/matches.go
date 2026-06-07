@@ -53,6 +53,7 @@ func (h *MatchHandler) list(w http.ResponseWriter, r *http.Request) {
 	}
 
 	f.CompetitionID = q.Get("competition_id")
+	f.OrderDesc = q.Get("order") == "desc"
 
 	if lim, err := strconv.Atoi(q.Get("limit")); err == nil {
 		f.Limit = lim

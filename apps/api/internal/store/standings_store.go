@@ -26,7 +26,8 @@ func (s *StandingsStore) ListByStage(ctx context.Context, stageID string) ([]dom
 			st.form, st.clinched, st.zone_id, st.wc_rank,
 			st.bracket_partition, st.extra_stats,
 			t.id, t.name, t.abbr, t.colors, t.crest_url,
-			sz.color AS zone_color
+			sz.color AS zone_color,
+			sz.name  AS zone_name
 		FROM standings st
 		JOIN teams t ON t.id = st.team_id
 		LEFT JOIN standing_zones sz ON sz.id = st.zone_id
@@ -55,7 +56,7 @@ func (s *StandingsStore) ListByStage(ctx context.Context, stageID string) ([]dom
 			&st.Form, &st.Clinched, &st.ZoneID, &st.WCRank,
 			&st.BracketPartition, &extraRaw,
 			&t.ID, &t.Name, &t.Abbr, &colorsRaw, &crestURL,
-			&st.ZoneColor,
+			&st.ZoneColor, &st.ZoneName,
 		); err != nil {
 			return nil, err
 		}
