@@ -346,3 +346,67 @@ gosec ./...
 # Verificar se binário compila sem erros
 go build ./...
 ```
+
+---
+
+## Worker apifootball — referência de uso
+
+O worker `apps/workers/cmd/apifootball/` importa dados históricos do api-football.com
+e agrega standings e estatísticas de atletas. Sempre rodar a partir de `apps/workers/`.
+
+### Fluxo completo recomendado para uma liga/temporada nova
+
+```bash
+cd apps/workers
+source ../../.env   # ou: set -a && source ../../.env && set +a
+
+# 1. Importar partidas (resultados + stats de equipe)
+go run ./cmd/apifootball/ --mode=historical --leagues=71 --from=2010 --to=2012 --rate=30
+
+# 2. Importar eventos por partida (gols, cartões — necessário para artilheiros)
+go run ./cmd/apifootball/ --mode=events    --leagues=71 --from=2010 --to=2012 --rate=30
+
+# 3. Agregar standings (guarda: só roda se todos os eventos foram importados)
+go run ./cmd/apifootball/ --mode=standings --leagues=71 --from=2010 --to=2012 --rate=30
+
+# 3b. Forçar standings sem eventos (posições corretas, sem artilheiros)
+go run ./cmd/apifootball/ --mode=standings --leagues=71 --from=2013 --to=2018 --rate=30 --force
+
+# 4. Recomputar athlete_season_stats do zero (sem chamadas à API)
+go run ./cmd/apifootball/ --mode=rebuild-stats
+```
+
+### Flags
+
+| Flag | Padrão | Descrição |
+|------|--------|-----------|
+| `--mode` | `historical` | `historical \| events \| standings \| rebuild-stats \| estimate` |
+| `--leagues` | `71` | IDs api-football separados por vírgula. 71=Série A, 73=Copa do Brasil |
+| `--from` | `2012` | Primeira temporada do range |
+| `--to` | ano atual | Última temporada (inclusive) |
+| `--season` | — | Temporada única (sobrescreve `--from`/`--to`) |
+| `--rate` | `30` | Requisições por minuto (30 para plano Pro, 10 para Free) |
+| `--skip-stats` | `false` | Pula chamadas de stats por partida (economiza quota) |
+| `--force` | `false` | `--mode=standings`: ignora a guarda de eventos importados |
+
+### Estimativa de quota antes de importar
+
+```bash
+go run ./cmd/apifootball/ --mode=estimate --leagues=71 --from=2010 --to=2018
+```
+
+### Variáveis de ambiente obrigatórias
+
+```
+API_FOOTBALL_KEY   # chave do api-football.com
+DATABASE_URL       # PostgreSQL connection string
+```
+
+### Ligas implementadas
+
+| ID | Liga | Slug |
+|----|------|------|
+| 71 | Brasileirão Série A | `brasileirao-serie-a` |
+| 73 | Copa do Brasil | `copa-do-brasil` |
+
+Para ligas não mapeadas: usa ID como slug (`league-{id}`), sem zones de classificação.

@@ -58,6 +58,7 @@ function liveCount(matches: Match[]): number {
 type CompGroup = {
   competition: CompetitionMeta;
   stageId: string;
+  season: number;
   matches: Match[];
 };
 
@@ -76,6 +77,7 @@ function groupMatches(matches: Match[]): CompGroup[] {
           tier: 99,
         },
         stageId: m.stage_id,
+        season: new Date(m.scheduled_at).getFullYear(),
         matches: [m],
       });
     }
@@ -162,10 +164,11 @@ export default async function HomePage({ searchParams }: Props) {
               {groups.map(g => {
                 const live = liveCount(g.matches);
                 const flag = countryFlag(g.competition.country_code);
+                const compHref = `/competitions/${g.competition.slug}/${g.season}`;
                 return (
                   <Link
                     key={g.competition.id}
-                    href={`/standings/${g.stageId}`}
+                    href={compHref}
                     className="flex items-center justify-between px-2.5 py-2 rounded-lg hover:bg-white/5 transition-colors group"
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -209,15 +212,16 @@ export default async function HomePage({ searchParams }: Props) {
               {groups.map(g => {
                 const live = liveCount(g.matches);
                 const flag = countryFlag(g.competition.country_code);
+                const compHref = `/competitions/${g.competition.slug}/${g.season}`;
                 return (
                   <section key={g.competition.id}>
                     {/* Competition header */}
                     <div className="flex items-center justify-between mb-3 px-0.5">
-                      <div className="flex items-center gap-2.5">
+                      <Link href={compHref} className="flex items-center gap-2.5 group/comp">
                         {flag && (
                           <span className="text-base leading-none">{flag}</span>
                         )}
-                        <span className="text-frost/70 text-xs font-semibold tracking-widest uppercase">
+                        <span className="text-frost/70 group-hover/comp:text-frost text-xs font-semibold tracking-widest uppercase transition-colors">
                           {g.competition.name}
                         </span>
                         {live > 0 && (
@@ -226,12 +230,12 @@ export default async function HomePage({ searchParams }: Props) {
                             {live} ao vivo
                           </span>
                         )}
-                      </div>
+                      </Link>
                       <Link
-                        href={`/standings/${g.stageId}`}
+                        href={compHref}
                         className="text-frost/30 hover:text-signal text-xs transition-colors shrink-0 ml-4"
                       >
-                        Classificação →
+                        Ver →
                       </Link>
                     </div>
 

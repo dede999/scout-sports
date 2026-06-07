@@ -91,3 +91,22 @@ export interface FantasyTeam {
   name: string; colors: TeamColors; crest_preset: string;
   waiver_priority: number; faab_budget: number; season: number;
 }
+
+export interface CompetitionSeason {
+  id: string; name: string; slug: string;
+  country_code?: string; tier: number;
+  stage_id: string; season: number;
+  seasons: number[];
+}
+
+export interface TopScorer {
+  athlete_id: string; athlete_name: string;
+  team_id?: string; team_name?: string; team_colors?: TeamColors;
+  goals: number; assists: number; own_goals: number; penalty_goals: number;
+}
+
+export interface TopCard {
+  athlete_id: string; athlete_name: string;
+  team_id?: string; team_name?: string; team_colors?: TeamColors;
+  yellow_cards: number; red_cards: number;
+}

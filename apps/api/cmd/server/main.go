@@ -41,15 +41,17 @@ func main() {
 		jwtExpiry = 24 * time.Hour
 	}
 
-	userStore      := store.NewUserStore(pool)
-	matchStore     := store.NewMatchStore(pool)
-	standingsStore := store.NewStandingsStore(pool)
-	teamStore      := store.NewTeamStore(pool)
+	userStore         := store.NewUserStore(pool)
+	matchStore        := store.NewMatchStore(pool)
+	standingsStore    := store.NewStandingsStore(pool)
+	teamStore         := store.NewTeamStore(pool)
+	competitionStore  := store.NewCompetitionStore(pool)
 
-	authHandler      := handler.NewAuthHandler(userStore, cfg.JWTSecret, jwtExpiry)
-	matchHandler     := handler.NewMatchHandler(matchStore)
-	standingsHandler := handler.NewStandingsHandler(standingsStore)
-	teamHandler      := handler.NewTeamHandler(teamStore)
+	authHandler         := handler.NewAuthHandler(userStore, cfg.JWTSecret, jwtExpiry)
+	matchHandler        := handler.NewMatchHandler(matchStore)
+	standingsHandler    := handler.NewStandingsHandler(standingsStore)
+	teamHandler         := handler.NewTeamHandler(teamStore)
+	competitionsHandler := handler.NewCompetitionsHandler(competitionStore)
 
 	r := chi.NewRouter()
 	r.Use(chimiddleware.RequestID)
@@ -66,10 +68,11 @@ func main() {
 		fmt.Fprintf(w, `{"status":"ok","version":"0.1.0"}`)
 	})
 
-	r.Mount("/v1/auth",      authHandler.Routes(cfg.JWTSecret))
-	r.Mount("/v1/matches",   matchHandler.Routes())
-	r.Mount("/v1/standings", standingsHandler.Routes())
-	r.Mount("/v1/teams",     teamHandler.Routes())
+	r.Mount("/v1/auth",         authHandler.Routes(cfg.JWTSecret))
+	r.Mount("/v1/matches",      matchHandler.Routes())
+	r.Mount("/v1/standings",    standingsHandler.Routes())
+	r.Mount("/v1/teams",        teamHandler.Routes())
+	r.Mount("/v1/competitions", competitionsHandler.Routes())
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,

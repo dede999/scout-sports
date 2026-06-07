@@ -390,14 +390,21 @@ var BrasileiraoSerieAZones = []ZoneDef{
 	{Name: "Rebaixamento",          From: 17, To: 20, Color: "#FF4D4D"},
 }
 
-// EnsureZones upserts standing_zones for a stage. Idempotent: existing zones
-// with the same name are left unchanged (no double-seeding on re-runs).
+// EnsureZones seeds standing_zones for a stage. Idempotent across re-runs:
+// inserts each zone only when no row with the same (stage_id, name) exists.
+// standing_zones has no unique constraint beyond the PK, so ON CONFLICT DO NOTHING
+// would never fire on an auto-UUID — we guard with WHERE NOT EXISTS instead.
+// Duplicate rows that may exist from previous failed runs are harmless because
+// AggregateStandings uses LATERAL + LIMIT 1 for the zone join.
 func (s *Store) EnsureZones(ctx context.Context, stageID string, zones []ZoneDef) error {
 	for _, z := range zones {
 		_, err := s.db.Exec(ctx, `
 			INSERT INTO standing_zones (stage_id, name, rank_from, rank_to, scope, color)
-			VALUES ($1, $2, $3, $4, 'overall', $5)
-			ON CONFLICT DO NOTHING
+			SELECT $1, $2, $3, $4, 'overall', $5
+			WHERE NOT EXISTS (
+				SELECT 1 FROM standing_zones
+				WHERE stage_id = $1 AND name = $2
+			)
 		`, stageID, z.Name, z.From, z.To, z.Color)
 		if err != nil {
 			return fmt.Errorf("ensure zone %q: %w", z.Name, err)
@@ -505,10 +512,14 @@ func (s *Store) AggregateStandings(ctx context.Context, stageID string) (int, er
 			now()
 		FROM ranked r
 		LEFT JOIN form_cte f ON f.team_id = r.team_id
-		LEFT JOIN standing_zones sz
-			ON sz.stage_id = $1
-			AND sz.scope   = 'overall'
-			AND r.rank_overall BETWEEN sz.rank_from AND sz.rank_to
+		LEFT JOIN LATERAL (
+			SELECT id
+			FROM standing_zones
+			WHERE stage_id = $1
+			  AND scope = 'overall'
+			  AND r.rank_overall BETWEEN rank_from AND rank_to
+			LIMIT 1
+		) sz ON true
 		ON CONFLICT (stage_id, team_id) DO UPDATE SET
 			rank_overall  = EXCLUDED.rank_overall,
 			played        = EXCLUDED.played,

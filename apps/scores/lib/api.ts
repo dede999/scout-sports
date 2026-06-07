@@ -1,4 +1,4 @@
-import type { Match, Standing, TeamHistory } from "@scout/shared/types";
+import type { Match, Standing, TeamHistory, CompetitionSeason, TopScorer, TopCard } from "@scout/shared/types";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
@@ -45,4 +45,18 @@ export async function fetchStandings(stageId: string): Promise<Standing[]> {
 
 export async function fetchTeamHistory(teamId: string): Promise<TeamHistory | null> {
   return get<TeamHistory>(`/v1/teams/${teamId}`, { next: { revalidate: 3600 } });
+}
+
+export async function fetchCompetitionSeason(slug: string, season: number): Promise<CompetitionSeason | null> {
+  return get<CompetitionSeason>(`/v1/competitions/${slug}/season/${season}`, { next: { revalidate: 3600 } });
+}
+
+export async function fetchTopScorers(slug: string, season: number, limit = 20): Promise<TopScorer[]> {
+  const qs = new URLSearchParams({ season: String(season), limit: String(limit) });
+  return (await get<TopScorer[]>(`/v1/competitions/${slug}/scorers?${qs}`, { next: { revalidate: 3600 } })) ?? [];
+}
+
+export async function fetchTopCards(slug: string, season: number, limit = 10): Promise<TopCard[]> {
+  const qs = new URLSearchParams({ season: String(season), limit: String(limit) });
+  return (await get<TopCard[]>(`/v1/competitions/${slug}/cards?${qs}`, { next: { revalidate: 3600 } })) ?? [];
 }
