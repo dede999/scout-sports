@@ -8,6 +8,7 @@ type MatchesParams = {
   date?: string;
   competition_id?: string;
   limit?: number;
+  order?: "asc" | "desc";
 };
 
 async function get<T>(path: string, init?: RequestInit): Promise<T | null> {
@@ -28,6 +29,7 @@ export async function fetchMatches(params: MatchesParams = {}): Promise<Match[]>
   if (params.date)          qs.set("date", params.date);
   if (params.competition_id) qs.set("competition_id", params.competition_id);
   if (params.limit)         qs.set("limit", String(params.limit));
+  if (params.order)         qs.set("order", params.order);
 
   const query = qs.toString() ? `?${qs}` : "";
   return (await get<Match[]>(`/v1/matches${query}`, { next: { revalidate: 30 } })) ?? [];
