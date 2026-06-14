@@ -16,6 +16,7 @@ import (
 
 	"github.com/scout-app/api/internal/db"
 	"github.com/scout-app/api/internal/handler"
+	"github.com/scout-app/api/internal/live"
 	"github.com/scout-app/api/internal/middleware"
 	"github.com/scout-app/api/internal/store"
 )
@@ -47,11 +48,15 @@ func main() {
 	teamStore         := store.NewTeamStore(pool)
 	competitionStore  := store.NewCompetitionStore(pool)
 
+	hub := live.NewHub()
+	go live.Poll(context.Background(), pool, hub, 5*time.Second)
+
 	authHandler         := handler.NewAuthHandler(userStore, cfg.JWTSecret, jwtExpiry)
 	matchHandler        := handler.NewMatchHandler(matchStore)
 	standingsHandler    := handler.NewStandingsHandler(standingsStore)
 	teamHandler         := handler.NewTeamHandler(teamStore)
 	competitionsHandler := handler.NewCompetitionsHandler(competitionStore)
+	wsHandler           := handler.NewWSHandler(hub)
 
 	r := chi.NewRouter()
 	r.Use(chimiddleware.RequestID)
@@ -73,6 +78,7 @@ func main() {
 	r.Mount("/v1/standings",    standingsHandler.Routes())
 	r.Mount("/v1/teams",        teamHandler.Routes())
 	r.Mount("/v1/competitions", competitionsHandler.Routes())
+	r.Mount("/v1/live",         wsHandler.Routes())
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
