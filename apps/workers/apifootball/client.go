@@ -3,21 +3,29 @@ package apifootball
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
 const baseURL = "https://v3.football.api-sports.io"
 
+// ErrQuotaExceeded is returned when the api-football daily request quota is
+// exhausted. Callers should treat this as a terminal condition for the day.
+var ErrQuotaExceeded = errors.New("api-football: daily quota exceeded")
+
 // Client wraps the api-football v3 HTTP API with built-in rate limiting.
+// All methods are safe for concurrent use.
 type Client struct {
 	apiKey       string
 	httpClient   *http.Client
+	mu           sync.Mutex // guards lastCall for concurrent rate limiting
 	minGap       time.Duration
 	lastCall     time.Time
 	requestCount atomic.Int64
@@ -43,15 +51,23 @@ func NewClient(apiKey string, ratePerMin int) *Client {
 }
 
 func (c *Client) get(ctx context.Context, path string, params map[string]string) ([]byte, error) {
+	// Rate-limit enforcement is serialised so concurrent callers are staggered
+	// by minGap rather than racing on lastCall.
+	c.mu.Lock()
 	elapsed := time.Since(c.lastCall)
 	if elapsed < c.minGap {
+		wait := c.minGap - elapsed
+		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(c.minGap - elapsed):
+		case <-time.After(wait):
 		}
+		c.mu.Lock()
 	}
 	c.lastCall = time.Now()
+	c.mu.Unlock()
+
 	c.requestCount.Add(1)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
@@ -77,9 +93,29 @@ func (c *Client) get(ctx context.Context, path string, params map[string]string)
 	if err != nil {
 		return nil, fmt.Errorf("api-football read body: %w", err)
 	}
+
+	// HTTP 429 = per-minute rate limit hit
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, ErrQuotaExceeded
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("api-football: status %d for %s: %s", resp.StatusCode, path, body)
 	}
+
+	// api-football returns 200 even when the daily quota is exhausted; detect
+	// it from the application-level errors object in the response body.
+	var envelope struct {
+		Errors json.RawMessage `json:"errors"`
+	}
+	if json.Unmarshal(body, &envelope) == nil {
+		// errors field is {} (empty object) when OK; check for "requests" key
+		raw := strings.TrimSpace(string(envelope.Errors))
+		if raw != "{}" && raw != "[]" && raw != "" &&
+			strings.Contains(raw, "requests") {
+			return nil, ErrQuotaExceeded
+		}
+	}
+
 	return body, nil
 }
 
