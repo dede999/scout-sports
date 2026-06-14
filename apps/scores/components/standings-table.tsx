@@ -40,23 +40,17 @@ function FormDot({ result }: { result: string }) {
   );
 }
 
-function ZoneRow({
-  s, rank, color, isFirst, isLast,
+// Flat league standings row — no left border, soft background, zone label on right.
+function LeagueRow({
+  s, rank, color, isFirst, zoneName,
 }: {
-  s: Standing; rank: number; color: string | null; isFirst: boolean; isLast: boolean;
+  s: Standing;
+  rank: number;
+  color: string | null;
+  isFirst: boolean;
+  zoneName: string | null;
 }) {
   const primary = (s.team?.colors as { primary?: string } | undefined)?.primary ?? "#555";
-
-  const rowStyle: React.CSSProperties = color
-    ? {
-        borderLeft:   `3px solid ${color}`,
-        borderTop:    isFirst ? `1px solid ${color}55` : undefined,
-        borderBottom: isLast  ? `1px solid ${color}55` : undefined,
-        backgroundColor: `${color}11`,
-        "--zone-color": color,
-      } as React.CSSProperties
-    : { borderLeft: "3px solid transparent" };
-
   const sc = "px-2 py-2.5 text-center tabular-nums text-sm text-frost/70";
 
   const adj = (s.extra_stats?.points_adjustment as number | undefined) ?? 0;
@@ -64,8 +58,8 @@ function ZoneRow({
 
   return (
     <tr
-      className={`border-b border-white/5 ${color ? "zone-row" : "plain-row"}`}
-      style={rowStyle}
+      className="border-b border-white/5 last:border-0"
+      style={color ? { backgroundColor: `${color}09` } : undefined}
     >
       <td className="pl-4 pr-2 py-2.5 text-center text-sm text-frost/50 w-8 tabular-nums">
         {rank}
@@ -108,6 +102,49 @@ function ZoneRow({
           {(s.form ?? []).slice(-5).map((r, i) => <FormDot key={i} result={r} />)}
         </div>
       </td>
+      {/* Zone label — right column, visible only on first row of each zone */}
+      <td className="pr-4 pl-2 py-2.5 text-right hidden lg:table-cell w-48">
+        {isFirst && zoneName ? (
+          <span className="text-frost/30 text-[11px] italic leading-none">{zoneName}</span>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+// Group-stage card row (Copa do Mundo, Libertadores groups) — keeps left border.
+function GroupRow({
+  s, rank, color,
+}: {
+  s: Standing; rank: number; color: string | null;
+}) {
+  const primary = (s.team?.colors as { primary?: string } | undefined)?.primary ?? "#555";
+  return (
+    <tr
+      className="border-b border-white/5 last:border-0"
+      style={color
+        ? { borderLeft: `3px solid ${color}`, backgroundColor: `${color}0D` }
+        : { borderLeft: "3px solid transparent" }}
+    >
+      <td className="pl-4 pr-2 py-4 text-center text-xs text-frost/40 tabular-nums">{rank}</td>
+      <td className="px-2 py-4">
+        <Link href={`/teams/${s.team_id}`} className="flex items-center gap-2.5 group">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: primary }} />
+          <span className="text-frost text-sm font-medium truncate group-hover:text-signal transition-colors leading-none">
+            {s.team?.name}
+          </span>
+        </Link>
+      </td>
+      <td className="px-2 py-4 text-center text-sm font-bold text-frost tabular-nums">{s.points}</td>
+      <td className="px-2 py-4 text-center text-xs text-frost/60 tabular-nums">{s.played}</td>
+      <td className="px-2 py-4 text-center text-xs text-frost/60 tabular-nums">{s.wins}</td>
+      <td className="px-2 py-4 text-center text-xs text-frost/60 tabular-nums">{s.draws}</td>
+      <td className="px-2 py-4 text-center text-xs text-frost/60 tabular-nums">{s.losses}</td>
+      <td className={`px-2 py-4 text-center text-xs tabular-nums ${
+        s.goal_diff > 0 ? "text-signal" : s.goal_diff < 0 ? "text-alert" : "text-frost/40"
+      }`}>
+        {s.goal_diff > 0 ? `+${s.goal_diff}` : s.goal_diff}
+      </td>
     </tr>
   );
 }
@@ -131,11 +168,12 @@ export function StandingsTableSkeleton({ rows = 20 }: { rows?: number }) {
               <th className="px-2 py-2.5 hidden md:table-cell" />
               <th className="px-2 py-2.5 hidden md:table-cell" />
               <th className="px-3 py-2.5 hidden sm:table-cell" />
+              <th className="pr-4 pl-2 py-2.5 hidden lg:table-cell w-48" />
             </tr>
           </thead>
           <tbody>
             {Array.from({ length: rows }).map((_, i) => (
-              <tr key={i} className="border-b border-white/5" style={{ borderLeft: "3px solid transparent" }}>
+              <tr key={i} className="border-b border-white/5">
                 <td className="pl-4 pr-2 py-2.5 w-8">
                   <div className="h-3.5 w-4 mx-auto rounded bg-white/8 animate-pulse" />
                 </td>
@@ -145,7 +183,7 @@ export function StandingsTableSkeleton({ rows = 20 }: { rows?: number }) {
                     <div className="h-3.5 rounded bg-white/8 animate-pulse" style={{ width: `${60 + (i * 17) % 60}px` }} />
                   </div>
                 </td>
-                {[...Array(8)].map((_, j) => (
+                {[...Array(9)].map((_, j) => (
                   <td key={j} className={`px-2 py-2.5 text-center ${j >= 5 ? "hidden md:table-cell" : ""}`}>
                     <div className="h-3.5 w-6 mx-auto rounded bg-white/8 animate-pulse" />
                   </td>
@@ -157,6 +195,7 @@ export function StandingsTableSkeleton({ rows = 20 }: { rows?: number }) {
                     ))}
                   </div>
                 </td>
+                <td className="pr-4 pl-2 py-2.5 hidden lg:table-cell w-48" />
               </tr>
             ))}
           </tbody>
@@ -166,7 +205,7 @@ export function StandingsTableSkeleton({ rows = 20 }: { rows?: number }) {
   );
 }
 
-// ─── Group-stage grouping ─────────────────────────────────────────────────────
+// ─── Group-stage card (Copa do Mundo, Libertadores groups) ────────────────────
 
 type StandingGroup = { groupName: string | null; rows: Standing[] };
 
@@ -186,15 +225,12 @@ function groupByGroupName(standings: Standing[]): StandingGroup[] {
     .sort((a, b) => (a.groupName ?? "").localeCompare(b.groupName ?? ""));
 }
 
-// Colors used in the 3rd-place ranking section (not from DB zones)
-const WC_RANK_QUALIFY  = "#00C896"; // top 8 advance
-const WC_RANK_ELIM     = "#FF4D4D"; // bottom 4 out
+const WC_RANK_QUALIFY = "#00C896";
+const WC_RANK_ELIM    = "#FF4D4D";
 
 function wcRankColor(wc_rank: number): string {
   return wc_rank <= 8 ? WC_RANK_QUALIFY : WC_RANK_ELIM;
 }
-
-// ─── Grid layout: one card per group ─────────────────────────────────────────
 
 function GroupCard({ groupName, rows }: { groupName: string | null; rows: Standing[] }) {
   const zoned = groupByZone(rows);
@@ -211,7 +247,7 @@ function GroupCard({ groupName, rows }: { groupName: string | null; rows: Standi
         <thead>
           <tr className="border-b border-white/8">
             <th className="pl-4 pr-2 py-3.5 text-center text-[11px] text-frost/25 font-medium w-8">#</th>
-            <th className="px-2 py-3.5 text-left text-[11px] text-frost/25 font-medium">Time</th>
+            <th className="px-2 py-3.5 text-left   text-[11px] text-frost/25 font-medium">Time</th>
             <th className="px-2 py-3.5 text-center text-[11px] text-frost/65 font-semibold w-8">P</th>
             <th className="px-2 py-3.5 text-center text-[11px] text-frost/25 font-medium w-7">J</th>
             <th className="px-2 py-3.5 text-center text-[11px] text-frost/25 font-medium w-7">V</th>
@@ -222,44 +258,39 @@ function GroupCard({ groupName, rows }: { groupName: string | null; rows: Standi
         </thead>
         <tbody>
           {zoned.flatMap(group =>
-            group.rows.map((s, ri) => {
-              const primary = (s.team?.colors as { primary?: string } | undefined)?.primary ?? "#555";
-              const color = group.color;
-              const rowStyle: React.CSSProperties = color
-                ? { borderLeft: `3px solid ${color}`, backgroundColor: `${color}0D` }
-                : { borderLeft: "3px solid transparent" };
-              return (
-                <tr key={s.id} className="border-b border-white/5 last:border-0" style={rowStyle}>
-                  <td className="pl-4 pr-2 py-4 text-center text-xs text-frost/40 tabular-nums">
-                    {s.rank_in_group ?? ri + 1}
-                  </td>
-                  <td className="px-2 py-4">
-                    <Link href={`/teams/${s.team_id}`} className="flex items-center gap-2.5 group">
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: primary }} />
-                      <span className="text-frost text-sm font-medium truncate group-hover:text-signal transition-colors leading-none">
-                        {s.team?.name}
-                      </span>
-                    </Link>
-                  </td>
-                  <td className="px-2 py-4 text-center text-sm font-bold text-frost tabular-nums">{s.points}</td>
-                  <td className="px-2 py-4 text-center text-xs text-frost/60 tabular-nums">{s.played}</td>
-                  <td className="px-2 py-4 text-center text-xs text-frost/60 tabular-nums">{s.wins}</td>
-                  <td className="px-2 py-4 text-center text-xs text-frost/60 tabular-nums">{s.draws}</td>
-                  <td className="px-2 py-4 text-center text-xs text-frost/60 tabular-nums">{s.losses}</td>
-                  <td className={`px-2 py-4 text-center text-xs tabular-nums ${
-                    s.goal_diff > 0 ? "text-signal" : s.goal_diff < 0 ? "text-alert" : "text-frost/40"
-                  }`}>
-                    {s.goal_diff > 0 ? `+${s.goal_diff}` : s.goal_diff}
-                  </td>
-                </tr>
-              );
-            })
+            group.rows.map((s, ri) => (
+              <GroupRow
+                key={s.id}
+                rank={s.rank_in_group ?? ri + 1}
+                s={s}
+                color={group.color}
+              />
+            ))
           )}
         </tbody>
       </table>
     </div>
   );
 }
+
+// ─── Flat league header ───────────────────────────────────────────────────────
+
+const LeagueTableHeader = () => (
+  <tr className="border-b border-white/10">
+    <th className="pl-4 pr-2 py-2.5 text-center text-xs text-frost/30 font-medium w-8">#</th>
+    <th className="px-2 py-2.5 text-left   text-xs text-frost/30 font-medium">Time</th>
+    <th className="px-2 py-2.5 text-center text-xs text-frost    font-semibold w-9">P</th>
+    <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">J</th>
+    <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">V</th>
+    <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">E</th>
+    <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">D</th>
+    <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium hidden md:table-cell">GP</th>
+    <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium hidden md:table-cell">GC</th>
+    <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium hidden md:table-cell">SG</th>
+    <th className="px-3 py-2.5 text-center text-xs text-frost/30 font-medium hidden sm:table-cell">Forma</th>
+    <th className="pr-4 pl-2 py-2.5 hidden lg:table-cell w-48" />
+  </tr>
+);
 
 // ─── Public component ─────────────────────────────────────────────────────────
 
@@ -270,36 +301,24 @@ export function StandingsTable({ standings, layout = "stacked" }: {
   const isGroupStage = standings.some(s => s.group_name);
   const standingGroups = groupByGroupName(standings);
 
-  // 3rd-place ranking: teams with wc_rank set, sorted by their ranking position
   const thirdPlaceRanking = standings
     .filter(s => s.wc_rank != null)
     .sort((a, b) => (a.wc_rank ?? 99) - (b.wc_rank ?? 99));
 
-  // For zone grouping within each standing group
-  const groups = groupByZone(standings);
-
+  const zoneGroups = groupByZone(standings);
   let offset = 0;
-  const groupedWithOffsets = groups.map(group => {
+  const zoneGroupsWithOffset = zoneGroups.map(group => {
     const start = offset;
     offset += group.rows.length;
     return { group, start };
   });
 
-  const zones = Array.from(
-    new Map(
-      standings
-        .filter(s => s.zone_color && s.zone_name)
-        .map(s => [s.zone_color!, s.zone_name!])
-    ).entries()
-  ).map(([color, name]) => ({ color, name }));
-
-  // Collect all adjustment notes to render in the legend.
   const adjustments = standings
     .filter(s => (s.extra_stats?.points_adjustment as number | undefined) ?? 0)
     .map(s => ({
-      name: s.team?.name ?? s.team_id,
-      adj:  s.extra_stats!.points_adjustment as number,
-      raw:  s.extra_stats!.points_raw as number,
+      name:    s.team?.name ?? s.team_id,
+      adj:     s.extra_stats!.points_adjustment as number,
+      raw:     s.extra_stats!.points_raw as number,
       reasons: s.extra_stats!.adjustment_reasons as string[],
     }));
 
@@ -314,41 +333,26 @@ export function StandingsTable({ standings, layout = "stacked" }: {
     );
   }
 
-  const tableHeader = (
-    <tr className="border-b border-white/10">
-      <th className="pl-4 pr-2 py-2.5 text-center text-xs text-frost/30 font-medium w-8">#</th>
-      <th className="px-2 py-2.5 text-left   text-xs text-frost/30 font-medium">Time</th>
-      <th className="px-2 py-2.5 text-center text-xs text-frost    font-semibold w-9">P</th>
-      <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">J</th>
-      <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">V</th>
-      <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">E</th>
-      <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium">D</th>
-      <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium hidden md:table-cell">GP</th>
-      <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium hidden md:table-cell">GC</th>
-      <th className="px-2 py-2.5 text-center text-xs text-frost/30 font-medium hidden md:table-cell">SG</th>
-      <th className="px-3 py-2.5 text-center text-xs text-frost/30 font-medium hidden sm:table-cell">Forma</th>
-    </tr>
-  );
-
   return (
     <div>
       {isGroupStage && layout === "grid" ? (
-        // 2 groups per row — wider cards, more readable team names
+        // Group-stage grid: one card per group (Copa do Mundo, Libertadores)
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
-          {standingGroups
-            .map(({ groupName, rows }) => (
+          {standingGroups.map(({ groupName, rows }) => (
             <GroupCard key={groupName ?? "default"} groupName={groupName} rows={rows} />
           ))}
         </div>
       ) : (
+        // Flat table — Wikipedia-style with zone spacing
         <div className="bg-ink rounded-xl overflow-hidden">
           <table className="w-full border-collapse">
-            <thead>{tableHeader}</thead>
+            <thead><LeagueTableHeader /></thead>
             <tbody>
               {isGroupStage
+                // Flat group-stage (stacked layout): group header rows
                 ? standingGroups.flatMap(({ groupName, rows }) => [
-                    <tr key={`header-${groupName}`} className="border-b border-white/10 bg-white/3">
-                      <td colSpan={11} className="pl-4 py-1.5">
+                    <tr key={`hdr-${groupName}`} className="border-b border-white/10 bg-white/3">
+                      <td colSpan={12} className="pl-4 py-1.5">
                         <span className="text-frost/40 text-[11px] font-semibold uppercase tracking-widest">
                           {groupName}
                         </span>
@@ -356,88 +360,95 @@ export function StandingsTable({ standings, layout = "stacked" }: {
                     </tr>,
                     ...groupByZone(rows).flatMap(group =>
                       group.rows.map((s, ri) => (
-                        <ZoneRow
+                        <LeagueRow
                           key={s.id}
                           s={s}
                           rank={s.rank_in_group ?? ri + 1}
                           color={group.color}
                           isFirst={ri === 0}
-                          isLast={ri === group.rows.length - 1}
+                          zoneName={null}
                         />
                       ))
                     ),
                   ])
-                : groupedWithOffsets.flatMap(({ group, start }) =>
-                    group.rows.map((s, ri) => (
-                      <ZoneRow
+                // Regular league: zone groups with spacer rows between them
+                : zoneGroupsWithOffset.flatMap(({ group, start }, gi) => [
+                    // Spacer between zone groups — a thin gap row using the page background
+                    ...(gi > 0 ? [
+                      <tr key={`spacer-${gi}`}>
+                        <td
+                          colSpan={12}
+                          className="p-0 h-[3px]"
+                          style={{ backgroundColor: "var(--color-carbon, #0E1117)" }}
+                        />
+                      </tr>,
+                    ] : []),
+                    ...group.rows.map((s, ri) => (
+                      <LeagueRow
                         key={s.id}
                         s={s}
                         rank={start + ri + 1}
                         color={group.color}
                         isFirst={ri === 0}
-                        isLast={ri === group.rows.length - 1}
+                        zoneName={group.name}
                       />
-                    ))
-                  )}
+                    )),
+                  ])
+              }
             </tbody>
           </table>
         </div>
       )}
 
-      {/* 3rd-place ranking — shown when wc_rank data is available */}
+      {/* 3rd-place ranking (Copa do Mundo) */}
       {thirdPlaceRanking.length > 0 && (
         <div className="mt-14">
           <div className="bg-ink rounded-xl overflow-hidden">
             <table className="w-full border-collapse">
               <thead>
                 <tr className="border-b border-white/10 bg-white/3">
-                  <td colSpan={11} className="pl-4 py-3">
+                  <td colSpan={12} className="pl-4 py-3">
                     <span className="text-frost/50 text-xs font-semibold uppercase tracking-widest">
                       Ranking de 3os Lugares
                     </span>
                   </td>
                 </tr>
-                {tableHeader}
+                <LeagueTableHeader />
               </thead>
               <tbody>
-                {thirdPlaceRanking.map((s, i) => {
-                  const rank = s.wc_rank ?? i + 1;
-                  const color = wcRankColor(rank);
-                  return (
-                    <ZoneRow
-                      key={s.id}
-                      s={s}
-                      rank={rank}
-                      color={color}
-                      isFirst={i === 0}
-                      isLast={i === thirdPlaceRanking.length - 1}
-                    />
+                {(() => {
+                  const wcZoneGroups = groupByZone(
+                    thirdPlaceRanking.map(s => ({
+                      ...s,
+                      zone_color: wcRankColor(s.wc_rank ?? 99),
+                    }))
                   );
-                })}
+                  let wcOffset = 0;
+                  return wcZoneGroups.flatMap((group, gi) => {
+                    const start = wcOffset;
+                    wcOffset += group.rows.length;
+                    return [
+                      ...(gi > 0 ? [
+                        <tr key={`wc-spacer-${gi}`}>
+                          <td colSpan={12} className="p-0 h-[3px]" style={{ backgroundColor: "var(--color-carbon, #0E1117)" }} />
+                        </tr>,
+                      ] : []),
+                      ...group.rows.map((s, ri) => (
+                        <LeagueRow
+                          key={s.id}
+                          s={s}
+                          rank={s.wc_rank ?? start + ri + 1}
+                          color={group.color}
+                          isFirst={ri === 0}
+                          zoneName={ri === 0 ? (group.color === WC_RANK_QUALIFY ? "Classificados (top 8)" : "Eliminados") : null}
+                        />
+                      )),
+                    ];
+                  });
+                })()}
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2 mt-3 px-1">
-            <div className="flex items-center gap-1.5">
-              <span className="w-0.5 h-3.5 rounded-full" style={{ backgroundColor: WC_RANK_QUALIFY }} />
-              <span className="text-frost/40 text-xs">Classificados (8 melhores 3os)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-0.5 h-3.5 rounded-full" style={{ backgroundColor: WC_RANK_ELIM }} />
-              <span className="text-frost/40 text-xs">Eliminados</span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {zones.length > 0 && (
-        <div className="flex flex-wrap gap-x-5 gap-y-2 mt-3 px-1">
-          {zones.map(z => (
-            <div key={z.color} className="flex items-center gap-1.5">
-              <span className="w-0.5 h-3.5 rounded-full" style={{ backgroundColor: z.color }} />
-              <span className="text-frost/40 text-xs">{z.name}</span>
-            </div>
-          ))}
         </div>
       )}
 
