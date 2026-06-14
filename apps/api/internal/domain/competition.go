@@ -12,8 +12,9 @@ type CompetitionSeason struct {
 	StageID          string  `json:"stage_id"`
 	Season           int     `json:"season"`
 	Seasons          []int   `json:"seasons"`
-	MatchesWithScore int     `json:"matches_with_score"` // finished matches that count toward standings
-	MatchesExpected  int     `json:"matches_expected"`   // expected for a full round-robin (0 = unknown)
+	MatchesWithScore  int `json:"matches_with_score"`  // finished matches that count toward standings
+	MatchesWithEvents int `json:"matches_with_events"` // matches where events (goals/cards) were fetched
+	MatchesExpected   int `json:"matches_expected"`    // expected for a full round-robin (0 = unknown)
 }
 
 // TopScorer is one row in the artilheiros ranking.

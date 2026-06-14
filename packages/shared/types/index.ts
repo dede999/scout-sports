@@ -23,13 +23,14 @@ export interface Athlete {
 export interface CompetitionMeta {
   id: string; name: string; slug: string;
   country_code?: string; tier: number;
+  latest_season?: number;
 }
 
 export interface Match {
   id: string; sport_id: string; competition_id: string; stage_id: string;
   home_team_id: string; away_team_id: string; scheduled_at: string;
   status: MatchStatus; score: Record<string,unknown>; clock: Record<string,unknown>;
-  stats?: Record<string,unknown>; series_id?: string;
+  stats?: Record<string,unknown>; series_id?: string; round?: string;
   home_team?: Team; away_team?: Team; events?: MatchEvent[];
   competition?: CompetitionMeta;
 }
@@ -59,6 +60,7 @@ export interface SeasonCompetition {
   competition_slug: string;
   finish?: string;
   final_rank?: number;
+  is_league: boolean;
   basic_stats: {
     played?: number; wins?: number; draws?: number; losses?: number;
     goals_for?: number; goals_against?: number; points?: number;
@@ -72,6 +74,7 @@ export interface TeamSeasonGroup {
 
 export interface TeamHistory {
   team: Team;
+  sport_name: string;
   history: TeamSeasonGroup[];
 }
 
@@ -98,6 +101,7 @@ export interface CompetitionSeason {
   stage_id: string; season: number;
   seasons: number[];
   matches_with_score: number;
+  matches_with_events: number;
   matches_expected: number;
 }
 
@@ -111,4 +115,15 @@ export interface TopCard {
   athlete_id: string; athlete_name: string;
   team_id?: string; team_name?: string; team_colors?: TeamColors;
   yellow_cards: number; red_cards: number;
+}
+
+export interface KnockoutSeries {
+  home_team_id: string; away_team_id: string;
+  home_team?: Team; away_team?: Team;
+  legs: Match[];
+}
+
+export interface KnockoutRound {
+  label: string; order: number;
+  series: KnockoutSeries[];
 }

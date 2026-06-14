@@ -77,11 +77,12 @@ const (
 )
 
 type CompetitionMeta struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Slug        string  `json:"slug"`
-	CountryCode *string `json:"country_code,omitempty"`
-	Tier        int     `json:"tier"`
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Slug         string  `json:"slug"`
+	CountryCode  *string `json:"country_code,omitempty"`
+	Tier         int     `json:"tier"`
+	LatestSeason *int    `json:"latest_season,omitempty"`
 }
 
 type Match struct {
@@ -98,10 +99,27 @@ type Match struct {
 	Stats         map[string]any   `json:"stats,omitempty"`
 	ExternalID    string           `json:"external_id,omitempty"`
 	SeriesID      *string          `json:"series_id,omitempty"`
+	Round         *string          `json:"round,omitempty"`
 	HomeTeam      *Team            `json:"home_team,omitempty"`
 	AwayTeam      *Team            `json:"away_team,omitempty"`
 	Events        []MatchEvent     `json:"events,omitempty"`
 	Competition   *CompetitionMeta `json:"competition,omitempty"`
+}
+
+// KnockoutRound groups matches from the same round label into series pairs.
+// For 2-leg knockout rounds, each series has two legs (leg_index 0 and 1).
+type KnockoutSeries struct {
+	HomeTeamID string  `json:"home_team_id"`
+	AwayTeamID string  `json:"away_team_id"`
+	HomeTeam   *Team   `json:"home_team,omitempty"`
+	AwayTeam   *Team   `json:"away_team,omitempty"`
+	Legs       []Match `json:"legs"`
+}
+
+type KnockoutRound struct {
+	Label  string           `json:"label"`
+	Order  int              `json:"order"`
+	Series []KnockoutSeries `json:"series"`
 }
 
 type MatchEvent struct {
