@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -409,6 +410,52 @@ type EventRow struct {
 	Elapsed   int
 	Extra     *int
 	Payload   map[string]any // player_name, assist_name, assist_id, detail…
+}
+
+// MatchWork holds the minimal data a worker needs to fetch events for one match.
+type MatchWork struct {
+	MatchID   string
+	FixtureID int // api-football fixture ID
+	HomeTeam  string
+	AwayTeam  string
+}
+
+// UnprocessedEventMatches returns all finished matches across every stage that
+// still need event data (events_fetched = false). Results are ordered oldest
+// first so the pool makes steady forward progress.
+func (s *Store) UnprocessedEventMatches(ctx context.Context) ([]MatchWork, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT id, external_id, home_team_id, away_team_id
+		FROM matches
+		WHERE status = 'finished'
+		  AND events_fetched = false
+		  AND external_id LIKE 'apifootball:%'
+		ORDER BY scheduled_at ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []MatchWork
+	for rows.Next() {
+		var w MatchWork
+		var extID string
+		if err := rows.Scan(&w.MatchID, &extID, &w.HomeTeam, &w.AwayTeam); err != nil {
+			return nil, err
+		}
+		parts := strings.SplitN(extID, ":", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		fid, err := strconv.Atoi(parts[1])
+		if err != nil {
+			continue
+		}
+		w.FixtureID = fid
+		out = append(out, w)
+	}
+	return out, rows.Err()
 }
 
 // HasEventsFetched returns true when the match's events have already been imported.

@@ -591,6 +591,96 @@ type EventsSummary struct {
 	Requests    int64 // API calls used
 }
 
+// ProcessOneMatchEvents fetches and stores events for a single match.
+// Returns ErrQuotaExceeded when the daily api-football quota is exhausted so
+// callers (worker pools) can propagate the terminal condition immediately.
+// All other transient errors are logged and swallowed — the match is left with
+// events_fetched=false so a future run can retry.
+func (im *Importer) ProcessOneMatchEvents(ctx context.Context, m MatchWork) (eventsStored int, err error) {
+	// Build api-football team ID → internal team UUID map for this match
+	teamMap := map[int]string{}
+	for _, internalID := range []string{m.HomeTeam, m.AwayTeam} {
+		extStr, err := im.store.GetTeamExternalID(ctx, internalID)
+		if err != nil || extStr == "" {
+			continue
+		}
+		apiID, err := strconv.Atoi(extStr)
+		if err != nil {
+			continue
+		}
+		teamMap[apiID] = internalID
+	}
+
+	apiEvents, err := im.client.Events(ctx, m.FixtureID)
+	if err != nil {
+		if err == ErrQuotaExceeded {
+			return 0, ErrQuotaExceeded
+		}
+		slog.Warn("events fetch failed — skipping", "fixture_id", m.FixtureID, "error", err)
+		return 0, nil
+	}
+
+	var rows []EventRow
+	for _, ev := range apiEvents {
+		evType := mapEventType(ev.Type, ev.Detail)
+		if evType == "" {
+			continue // VAR, unknown
+		}
+
+		teamID, ok := teamMap[ev.Team.ID]
+		if !ok {
+			resolved, err := im.store.ResolveTeam(ctx, ev.Team.ID, ev.Team.Name)
+			if err != nil || resolved == "" {
+				slog.Warn("event team unresolvable", "api_team_id", ev.Team.ID)
+				continue
+			}
+			teamMap[ev.Team.ID] = resolved
+			teamID = resolved
+		}
+
+		var athleteID *string
+		if ev.Player.ID != nil && *ev.Player.ID > 0 && ev.Player.Name != "" {
+			aid, err := im.store.EnsureAthlete(ctx, *ev.Player.ID, ev.Player.Name, teamID)
+			if err != nil {
+				slog.Warn("ensure athlete failed", "name", ev.Player.Name, "error", err)
+			} else {
+				athleteID = &aid
+			}
+		}
+
+		payload := map[string]any{"detail": ev.Detail}
+		if ev.Player.Name != "" {
+			payload["player_name"] = ev.Player.Name
+		}
+		if ev.Assist.ID != nil && *ev.Assist.ID > 0 && ev.Assist.Name != "" {
+			assistID, err := im.store.EnsureAthlete(ctx, *ev.Assist.ID, ev.Assist.Name, teamID)
+			if err == nil {
+				payload["assist_name"] = ev.Assist.Name
+				payload["assist_id"] = assistID
+			}
+		}
+
+		rows = append(rows, EventRow{
+			MatchID:   m.MatchID,
+			AthleteID: athleteID,
+			TeamID:    teamID,
+			Type:      evType,
+			Elapsed:   ev.Time.Elapsed,
+			Extra:     ev.Time.Extra,
+			Payload:   payload,
+		})
+	}
+
+	if err := im.store.SaveMatchEvents(ctx, rows); err != nil {
+		slog.Warn("save events failed — skipping", "match_id", m.MatchID, "error", err)
+		return 0, nil
+	}
+	if err := im.store.MarkEventsFetched(ctx, m.MatchID); err != nil {
+		slog.Warn("mark events_fetched failed", "match_id", m.MatchID, "error", err)
+	}
+	return len(rows), nil
+}
+
 // ImportMatchEvents fetches and stores events for every finished match in a
 // league season that has not yet been event-imported (events_fetched = false).
 // Each match uses one API request. Safe to re-run — already-fetched matches
@@ -604,15 +694,8 @@ func (im *Importer) ImportMatchEvents(ctx context.Context, league LeagueConfig, 
 		return summary, fmt.Errorf("ensure season: %w", err)
 	}
 
-	var compID string
-	if err := im.store.db.QueryRow(ctx,
-		`SELECT competition_id FROM competition_stages WHERE id = $1`, stageID,
-	).Scan(&compID); err != nil {
-		return summary, fmt.Errorf("get competition_id: %w", err)
-	}
-
 	// Collect finished matches with their api-football fixture ID
-	rows, err := im.store.db.Query(ctx, `
+	dbRows, err := im.store.db.Query(ctx, `
 		SELECT id, external_id, home_team_id, away_team_id, events_fetched
 		FROM matches
 		WHERE stage_id = $1 AND status = 'finished' AND external_id LIKE 'apifootball:%'
@@ -621,21 +704,18 @@ func (im *Importer) ImportMatchEvents(ctx context.Context, league LeagueConfig, 
 	if err != nil {
 		return summary, err
 	}
-	defer rows.Close()
+	defer dbRows.Close()
 
 	type entry struct {
-		id        string
-		fixtureID int
-		homeTeam  string
-		awayTeam  string
-		fetched   bool
+		work    MatchWork
+		fetched bool
 	}
 
 	var matches []entry
-	for rows.Next() {
+	for dbRows.Next() {
 		var e entry
 		var extID string
-		if err := rows.Scan(&e.id, &extID, &e.homeTeam, &e.awayTeam, &e.fetched); err != nil {
+		if err := dbRows.Scan(&e.work.MatchID, &extID, &e.work.HomeTeam, &e.work.AwayTeam, &e.fetched); err != nil {
 			return summary, err
 		}
 		parts := strings.SplitN(extID, ":", 2)
@@ -646,10 +726,10 @@ func (im *Importer) ImportMatchEvents(ctx context.Context, league LeagueConfig, 
 		if err != nil {
 			continue
 		}
-		e.fixtureID = fid
+		e.work.FixtureID = fid
 		matches = append(matches, e)
 	}
-	if err := rows.Err(); err != nil {
+	if err := dbRows.Err(); err != nil {
 		return summary, err
 	}
 
@@ -672,93 +752,15 @@ func (im *Importer) ImportMatchEvents(ctx context.Context, league LeagueConfig, 
 			continue
 		}
 
-		// Build api-football team ID → internal team UUID map for this match
-		teamMap := map[int]string{}
-		for _, pair := range []struct{ internal string }{
-			{m.homeTeam}, {m.awayTeam},
-		} {
-			extStr, err := im.store.GetTeamExternalID(ctx, pair.internal)
-			if err != nil || extStr == "" {
-				continue
-			}
-			apiID, err := strconv.Atoi(extStr)
-			if err != nil {
-				continue
-			}
-			teamMap[apiID] = pair.internal
+		n, err := im.ProcessOneMatchEvents(ctx, m.work)
+		if err == ErrQuotaExceeded {
+			fmt.Fprintln(os.Stdout)
+			return summary, ErrQuotaExceeded
 		}
-
-		apiEvents, err := im.client.Events(ctx, m.fixtureID)
 		if err != nil {
-			slog.Warn("events fetch failed — skipping", "fixture_id", m.fixtureID, "error", err)
 			continue
 		}
-
-		var rows []EventRow
-		for _, ev := range apiEvents {
-			evType := mapEventType(ev.Type, ev.Detail)
-			if evType == "" {
-				continue // VAR, unknown
-			}
-
-			// Resolve team
-			teamID, ok := teamMap[ev.Team.ID]
-			if !ok {
-				resolved, err := im.store.ResolveTeam(ctx, ev.Team.ID, ev.Team.Name)
-				if err != nil || resolved == "" {
-					slog.Warn("event team unresolvable", "api_team_id", ev.Team.ID)
-					continue
-				}
-				teamMap[ev.Team.ID] = resolved
-				teamID = resolved
-			}
-
-			// Resolve or create the main player (scorer / card recipient / player off)
-			var athleteID *string
-			if ev.Player.ID != nil && *ev.Player.ID > 0 && ev.Player.Name != "" {
-				aid, err := im.store.EnsureAthlete(ctx, *ev.Player.ID, ev.Player.Name, teamID)
-				if err != nil {
-					slog.Warn("ensure athlete failed", "name", ev.Player.Name, "error", err)
-				} else {
-					athleteID = &aid
-				}
-			}
-
-			// Build payload
-			payload := map[string]any{"detail": ev.Detail}
-			if ev.Player.Name != "" {
-				payload["player_name"] = ev.Player.Name
-			}
-
-			// Resolve assist player (for goals)
-			if ev.Assist.ID != nil && *ev.Assist.ID > 0 && ev.Assist.Name != "" {
-				assistTeamID := teamID // assist is typically same team as scorer
-				assistID, err := im.store.EnsureAthlete(ctx, *ev.Assist.ID, ev.Assist.Name, assistTeamID)
-				if err == nil {
-					payload["assist_name"] = ev.Assist.Name
-					payload["assist_id"]   = assistID
-				}
-			}
-
-			rows = append(rows, EventRow{
-				MatchID:   m.id,
-				AthleteID: athleteID,
-				TeamID:    teamID,
-				Type:      evType,
-				Elapsed:   ev.Time.Elapsed,
-				Extra:     ev.Time.Extra,
-				Payload:   payload,
-			})
-		}
-
-		if err := im.store.SaveMatchEvents(ctx, rows); err != nil {
-			slog.Warn("save events failed — skipping", "match_id", m.id, "error", err)
-			continue
-		}
-		if err := im.store.MarkEventsFetched(ctx, m.id); err != nil {
-			slog.Warn("mark events_fetched failed", "match_id", m.id, "error", err)
-		}
-		summary.EventsSaved += len(rows)
+		summary.EventsSaved += n
 		summary.Processed++
 	}
 
