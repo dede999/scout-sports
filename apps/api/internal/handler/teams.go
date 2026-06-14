@@ -1,19 +1,25 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/scout-app/api/internal/domain"
-	"github.com/scout-app/api/internal/store"
 	"github.com/scout-app/api/pkg/respond"
 )
 
-type TeamHandler struct {
-	teams *store.TeamStore
+type teamStore interface {
+	GetByID(ctx context.Context, id string) (*domain.Team, error)
+	GetSportName(ctx context.Context, teamID string) (string, error)
+	ListHistory(ctx context.Context, teamID string) ([]domain.TeamSeasonGroup, error)
 }
 
-func NewTeamHandler(teams *store.TeamStore) *TeamHandler {
+type TeamHandler struct {
+	teams teamStore
+}
+
+func NewTeamHandler(teams teamStore) *TeamHandler {
 	return &TeamHandler{teams: teams}
 }
 
@@ -32,6 +38,12 @@ func (h *TeamHandler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sportName, err := h.teams.GetSportName(r.Context(), id)
+	if err != nil {
+		respond.DomainErr(w, err)
+		return
+	}
+
 	history, err := h.teams.ListHistory(r.Context(), id)
 	if err != nil {
 		respond.DomainErr(w, err)
@@ -39,7 +51,8 @@ func (h *TeamHandler) get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respond.JSON(w, http.StatusOK, domain.TeamHistory{
-		Team:    *team,
-		History: history,
+		Team:      *team,
+		SportName: sportName,
+		History:   history,
 	})
 }

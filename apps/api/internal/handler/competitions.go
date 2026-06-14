@@ -1,30 +1,50 @@
 package handler
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/scout-app/api/internal/domain"
-	"github.com/scout-app/api/internal/store"
 	"github.com/scout-app/api/pkg/respond"
 )
 
-type CompetitionsHandler struct {
-	competitions *store.CompetitionStore
+type competitionStore interface {
+	ListAll(ctx context.Context) ([]domain.CompetitionMeta, error)
+	GetSeasonInfo(ctx context.Context, slug string, season int) (*domain.CompetitionSeason, error)
+	GetRounds(ctx context.Context, slug string, season int) ([]domain.KnockoutRound, error)
+	ListTopScorers(ctx context.Context, slug string, season, limit int) ([]domain.TopScorer, error)
+	ListTopCards(ctx context.Context, slug string, season, limit int) ([]domain.TopCard, error)
 }
 
-func NewCompetitionsHandler(competitions *store.CompetitionStore) *CompetitionsHandler {
+type CompetitionsHandler struct {
+	competitions competitionStore
+}
+
+func NewCompetitionsHandler(competitions competitionStore) *CompetitionsHandler {
 	return &CompetitionsHandler{competitions: competitions}
 }
 
 func (h *CompetitionsHandler) Routes() http.Handler {
 	r := chi.NewRouter()
+	r.Get("/", h.list)
 	r.Get("/{slug}/season/{season}", h.getSeason)
+	r.Get("/{slug}/rounds", h.getRounds)
 	r.Get("/{slug}/scorers", h.getScorers)
 	r.Get("/{slug}/cards", h.getCards)
 	return r
+}
+
+// GET /v1/competitions
+func (h *CompetitionsHandler) list(w http.ResponseWriter, r *http.Request) {
+	items, err := h.competitions.ListAll(r.Context())
+	if err != nil {
+		respond.DomainErr(w, err)
+		return
+	}
+	respond.JSON(w, http.StatusOK, items)
 }
 
 // GET /v1/competitions/{slug}/season/{season}
@@ -66,6 +86,23 @@ func (h *CompetitionsHandler) getScorers(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	respond.JSON(w, http.StatusOK, scorers)
+}
+
+// GET /v1/competitions/{slug}/rounds?season=N
+func (h *CompetitionsHandler) getRounds(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	season, err := strconv.Atoi(r.URL.Query().Get("season"))
+	if err != nil || season == 0 {
+		respond.DomainErr(w, fmt.Errorf("%w: season query param required", domain.ErrInvalidInput))
+		return
+	}
+
+	rounds, err := h.competitions.GetRounds(r.Context(), slug, season)
+	if err != nil {
+		respond.DomainErr(w, err)
+		return
+	}
+	respond.JSON(w, http.StatusOK, rounds)
 }
 
 // GET /v1/competitions/{slug}/cards?season=N&limit=N

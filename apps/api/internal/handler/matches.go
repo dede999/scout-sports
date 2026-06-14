@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -11,11 +12,16 @@ import (
 	"github.com/scout-app/api/pkg/respond"
 )
 
-type MatchHandler struct {
-	matches *store.MatchStore
+type matchStore interface {
+	List(ctx context.Context, f store.MatchFilter) ([]domain.Match, error)
+	GetByID(ctx context.Context, id string) (*domain.Match, error)
 }
 
-func NewMatchHandler(matches *store.MatchStore) *MatchHandler {
+type MatchHandler struct {
+	matches matchStore
+}
+
+func NewMatchHandler(matches matchStore) *MatchHandler {
 	return &MatchHandler{matches: matches}
 }
 
@@ -50,6 +56,13 @@ func (h *MatchHandler) list(w http.ResponseWriter, r *http.Request) {
 		end := start.Add(24 * time.Hour)
 		f.DateStart = &start
 		f.DateEnd = &end
+	}
+
+	if fromStr := q.Get("from_date"); fromStr != "" {
+		if d, err := time.Parse("2006-01-02", fromStr); err == nil {
+			start := d.UTC()
+			f.DateFrom = &start
+		}
 	}
 
 	f.CompetitionID = q.Get("competition_id")

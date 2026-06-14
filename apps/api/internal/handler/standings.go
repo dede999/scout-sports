@@ -1,18 +1,23 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/scout-app/api/internal/store"
+	"github.com/scout-app/api/internal/domain"
 	"github.com/scout-app/api/pkg/respond"
 )
 
-type StandingsHandler struct {
-	standings *store.StandingsStore
+type standingsStore interface {
+	ListByStage(ctx context.Context, stageID string) ([]domain.Standing, error)
 }
 
-func NewStandingsHandler(standings *store.StandingsStore) *StandingsHandler {
+type StandingsHandler struct {
+	standings standingsStore
+}
+
+func NewStandingsHandler(standings standingsStore) *StandingsHandler {
 	return &StandingsHandler{standings: standings}
 }
 

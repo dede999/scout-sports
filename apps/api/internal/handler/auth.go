@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -8,19 +9,25 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/scout-app/api/internal/domain"
 	"github.com/scout-app/api/internal/middleware"
-	"github.com/scout-app/api/internal/store"
 	scoutjwt "github.com/scout-app/api/pkg/jwt"
 	"github.com/scout-app/api/pkg/respond"
 	"golang.org/x/crypto/bcrypt"
 )
 
+type userStore interface {
+	Create(ctx context.Context, email, hash, displayName, countryCode string) (*domain.User, error)
+	GetByEmail(ctx context.Context, email string) (*domain.User, string, error)
+	GetByID(ctx context.Context, id string) (*domain.User, error)
+	Delete(ctx context.Context, id string) error
+}
+
 type AuthHandler struct {
-	users     *store.UserStore
+	users     userStore
 	jwtSecret string
 	jwtExpiry time.Duration
 }
 
-func NewAuthHandler(users *store.UserStore, jwtSecret string, jwtExpiry time.Duration) *AuthHandler {
+func NewAuthHandler(users userStore, jwtSecret string, jwtExpiry time.Duration) *AuthHandler {
 	return &AuthHandler{users: users, jwtSecret: jwtSecret, jwtExpiry: jwtExpiry}
 }
 
