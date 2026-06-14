@@ -62,6 +62,164 @@ scout/
 
 ---
 
+## Testes
+
+### O que testar
+
+Testar **lógica de negócio pura**. Não testar wrappers triviais de DB, getters simples ou componentes React SSR.
+
+| Camada | Testar | Não testar |
+|--------|--------|------------|
+| Go store | — | queries diretas (coberto por integration) |
+| Go domain/logic | standings tiebreakers, fantasy scoring, bracket seeding, `isCleanBracket` | structs sem comportamento |
+| Go handlers | respostas HTTP via `httptest` (integration) | handlers que só chamam store |
+| TypeScript | funções puras exportadas (`groupByGroupName`, `primaryLeagueSlug`, `isCleanBracket`, `aggregate`) | componentes React, páginas SSR |
+
+### Go — testes unitários
+
+Arquivo `_test.go` ao lado do arquivo testado. Usar table-driven tests com `t.Run`:
+
+```go
+func TestStandingsTiebreaker(t *testing.T) {
+    cases := []struct {
+        name string
+        in   []Standing
+        want []Standing
+    }{
+        {"head_to_head wins", ...},
+        {"goal_diff fallback", ...},
+    }
+    for _, tc := range cases {
+        t.Run(tc.name, func(t *testing.T) { ... })
+    }
+}
+```
+
+Fixtures estáticas em `testdata/*.json` — nunca inline JSON longo no teste.
+
+### Go — testes de integração (API)
+
+Usar `httptest.NewRecorder()` + router real, mas com store substituído por implementação em memória ou banco de testes.
+
+```go
+// apps/api/internal/handler/teams_test.go
+func TestTeamHandler_Get(t *testing.T) {
+    store := &fakeTeamStore{...}
+    h := NewTeamHandler(store)
+    rec := httptest.NewRecorder()
+    req := httptest.NewRequest("GET", "/abc123", nil)
+    h.Routes().ServeHTTP(rec, req)
+    assert.Equal(t, 200, rec.Code)
+}
+```
+
+Banco real: usar **testcontainers-go** (módulo `postgres`). Um container PostgreSQL é iniciado uma vez em `TestMain`, todas as migrations são aplicadas, e o `*pgxpool.Pool` é compartilhado entre os testes. Isolamento via `cleanupTables(t, "tabela1", "tabela2")` — registra `t.Cleanup` com `DELETE` em ordem inversa de FK. Sem rollback de transação e sem interface wrapper: stores usam `*pgxpool.Pool` concreto diretamente.
+
+### TypeScript — testes unitários
+
+Usar **Vitest** (já compatível com Turborepo). Arquivos `*.test.ts` ao lado do código.
+
+```
+packages/shared/src/utils/standings.test.ts
+apps/scores/lib/bracket.test.ts
+```
+
+Testar apenas funções exportadas puras — sem `jsdom`, sem `render()`:
+
+```typescript
+import { describe, it, expect } from "vitest";
+import { isCleanBracket } from "./bracket";
+
+describe("isCleanBracket", () => {
+  it("accepts 8→4→2→1", () => {
+    expect(isCleanBracket(mockRounds([8, 4, 2, 1]))).toBe(true);
+  });
+  it("rejects 4→2→1→1 (flat last hop)", () => {
+    expect(isCleanBracket(mockRounds([4, 2, 1, 1]))).toBe(false);
+  });
+});
+```
+
+### Rodar testes
+
+```bash
+# Go — todos
+go test ./...
+
+# Go — verbose com race detector
+go test -race -v ./...
+
+# TypeScript — todos
+pnpm test
+
+# TypeScript — watch
+pnpm test --watch
+```
+
+---
+
+## Commits atômicos
+
+**Um commit = uma mudança coesa e que passa em todos os checks.**
+
+### Workflow para tarefas multi-step
+
+Antes de implementar qualquer tarefa que envolva mais de um arquivo ou mais de um domínio:
+
+1. **Mapear** as dependências — o que precisa existir antes de cada parte
+2. **Propor** a sequência de commits ao usuário antes de começar (ex.: "farei 3 commits: migration → store → handler")
+3. **Executar um commit por vez**: rodar o checklist completo, confirmar que passa, commitar — só então avançar
+4. **Nunca avançar** para o próximo commit se o anterior não compilar ou falhar nos testes
+
+Sequência típica para uma feature com banco:
+```
+commit 1 — db:      migration SQL (nova tabela ou coluna)
+commit 2 — store:   query + método no store
+commit 3 — domain:  tipo Go atualizado (se necessário)
+commit 4 — api:     handler HTTP + rota
+commit 5 — shared:  tipo TypeScript atualizado (se necessário)
+commit 6 — scores:  componente ou página frontend
+```
+
+Cada commit deve ser deployável com os anteriores: migration aplicada → store compila e testa → handler responde → frontend renderiza.
+
+### Checklist antes de cada commit
+
+```bash
+# Go
+go build ./...          # deve compilar sem erros
+go vet ./...            # sem warnings
+go test ./...           # todos os testes passam
+
+# TypeScript
+npx tsc --noEmit        # sem erros de tipo
+pnpm test               # todos os testes passam
+```
+
+### Regras de atomicidade
+
+- Cada commit é **deployável independentemente** — não deixa o sistema em estado quebrado
+- Uma migration SQL = um commit separado dos handlers que a usam (ordem: migration → código)
+- Refactor e feature nunca no mesmo commit
+- Correção de dados (SQL direto) = commit separado, prefixo `fix(data):`
+- Alterações de schema de tipo compartilhado (`packages/shared/types`) = commit que também inclui todos os consumidores que precisam atualizar
+
+### Formato dos commits
+
+```
+<tipo>(<escopo>): <descrição imperativa em inglês>
+
+feat(standings): add wc_rank to group-stage third-place teams
+fix(team-page): derive sport name from DB instead of hardcoding
+fix(data): reassign Copa do Mundo Group Stage standings to correct groups
+chore(api): bump pgx to v5.7
+test(bracket): add isCleanBracket edge cases
+```
+
+Escopos comuns: `api`, `workers`, `scores`, `fantasy`, `standings`, `bracket`, `fantasy-engine`, `auth`, `data`, `db`, `infra`.
+
+---
+
 ## Arquitetura de eventos (padrão central)
 
 Todo dado ao vivo segue este fluxo. Nunca calcular standings ou fantasy scores on-the-fly em query.
@@ -208,6 +366,19 @@ Não afeta campeão nem vagas de Libertadores — só determina rebaixamento.
 - KHL
 - Ranji Trophy
 - Ligas com número variável de times por temporada
+
+---
+
+## Design — fonte da verdade
+
+**`docs/skills/design/SKILL.md`** é a fonte de verdade completa de design: identidade, paleta, tipografia, componentes, animações, padrões de layout e guia de preenchimento de espaço.
+
+Princípios que toda implementação de UI deve seguir:
+- **Espaço vazio = desperdício de contexto.** Sempre perguntar: "o que o usuário quer saber a seguir?" e colocar isso no espaço disponível. Ver seção "Preenchimento de espaço por página" no SKILL.md.
+- **Skeleton loader, nunca spinner.** Todo estado de loading mostra a forma do conteúdo que vai chegar.
+- **Ambient Identity.** Páginas de time usam a cor primária do time como gradient radial sutil no hero.
+- **Data Hero Stats.** Métricas-chave são exibidas com número grande (38px), label pequena (10px), contexto abaixo.
+- **Nenhum hex hardcoded.** Sempre via tokens CSS ou `teams.colors` do banco.
 
 ---
 

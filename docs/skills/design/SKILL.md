@@ -746,6 +746,356 @@ Total: ~1200ms
 
 ---
 
+## Filosofia de espaço — princípios de preenchimento
+
+Espaço vazio em uma plataforma de dados esportivos é desperdício de contexto, não respiro elegante. Cada cm² deve responder: *"o que o usuário quer saber a seguir?"*
+
+### Três tipos de espaço no Scout
+
+| Tipo | Onde aparece | O que vai lá |
+|------|-------------|--------------|
+| **Espaço contextual** | Ao lado de dados principais | Dado relacionado que aprofunda — não decora |
+| **Espaço de navegação** | Entre seções | Atalho inteligente para o próximo passo natural |
+| **Espaço de espera** | Coluna vazia, empty state | Skeleton loader ou empty state com ação clara |
+
+### Regra de ouro
+> Pergunte: *"se o usuário está olhando X, qual é a próxima coisa que ele quer saber?"* Coloque isso no espaço vazio. Se não há resposta óbvia, use um skeleton até ter dados.
+
+---
+
+## Preenchimento de espaço por página
+
+### Página de competição (`/competitions/[slug]/[season]`)
+
+**Coluna direita — quando não há eventos (sem artilheiros/disciplinar):**
+```
+┌──────────────────────────────────┐
+│  PRÓXIMAS PARTIDAS               │  ← lista de até 5 jogos futuros desta comp
+│  Dom 15/06  Flamengo × Botafogo  │
+│  Dom 15/06  Santos × Corinthians │
+│  ...                             │
+├──────────────────────────────────┤
+│  MELHOR ATAQUE    Athletico-PR   │  ← stat highlights da temporada
+│  65 gols marcados                │
+│  MELHOR DEFESA    Corinthians    │
+│  22 gols sofridos                │
+└──────────────────────────────────┘
+```
+
+**Quando há classificação mas a temporada está em andamento — abaixo da tabela:**
+```
+┌──────────────────────────────────┐
+│  ÚLTIMOS RESULTADOS  Rodada 12   │  ← mini feed da última rodada, 3 cols
+│  FLA 2–0 BOT  COR 1–1 PAL       │
+│  GRE 3–1 INT  SAO 0–2 ATL       │
+└──────────────────────────────────┘
+```
+
+---
+
+### Página de time (`/teams/[id]`)
+
+**Acima da tabela de temporadas — banner de identidade:**
+```
+┌────────────────────────────────────────────────────┐
+│  ●  CRUZEIRO   ←── cor primária do time como accent│
+│                                                    │
+│  3 títulos Brasileirão  ·  14 temporadas na base   │
+│  Melhor: 76 pts (2013)  ·  Última vez top-4: 2018  │
+└────────────────────────────────────────────────────┘
+```
+Dados derivados de `team_season_stats` — nenhuma hardcode.
+
+**Ao lado da tabela de temporadas (desktop, col ~220px):**
+```
+┌─────────────────────┐
+│  FORMA RECENTE      │
+│  ██░░██  ← sparkline│  últimas 8 temporadas em pontos
+│  (links p/ cada ano)│
+├─────────────────────┤
+│  MÉDIAS HISTÓRICAS  │
+│  56.2 pts / temporada│
+│  1.34 gols / jogo   │
+└─────────────────────┘
+```
+
+---
+
+### Home page (`/`)
+
+**Acima dos grupos de competição — quando há jogo ao vivo:**
+```
+┌────────────────────────────────────────────────────┐
+│  ● AO VIVO AGORA                      14 partidas │
+│  ──────────────────────────────────────────────── │
+│  Flamengo  2–1  Botafogo   73'  Brasileirão R18   │  ← featured match
+│  [Ver partida completa →]                          │
+└────────────────────────────────────────────────────┘
+```
+
+**Quando não há jogos ao vivo — entre grupos:**
+```
+┌────────────────────────────────────────────────────┐
+│  PRÓXIMO JOGO  Hoje 21h                            │
+│  Flamengo ×  Botafogo  · Brasileirão · Rodada 18  │
+└────────────────────────────────────────────────────┘
+```
+
+---
+
+## Padrões de layout modernos
+
+### Bento Grid
+
+Inspirado por Linear, Apple e dashboards modernos. Blocos de tamanhos variados que compõem uma grade harmônica. No Scout, aplica-se principalmente ao desktop da página de time e da página de competição.
+
+**Regras:**
+- Grid base: 12 colunas, gap 16px
+- Cells: sempre múltiplos de 3 ou 4 colunas
+- Mobile: sempre uma coluna (sem bento — linear)
+- Nunca misturar células de heights muito diferentes na mesma linha
+
+**Exemplo — competition page desktop:**
+```
+┌──────────────────────────────┬──────────────┐
+│                              │  Artilheiros │  8 cols | 4 cols
+│    Standings (8 cols)        │              │
+│                              ├──────────────┤
+│                              │  Disciplinar │
+└──────────────────────────────┴──────────────┘
+```
+
+**Exemplo — team page desktop:**
+```
+┌──────────────────────┬───────────┬───────────┐
+│  Identity Banner     (12 cols)               │
+├──────────────────────┼───────────┴───────────┤
+│                      │  Medias históricas    │
+│  Tabela (8 cols)     │  (4 cols)             │
+│                      ├───────────────────────┤
+│                      │  Sparkline de pontos  │
+└──────────────────────┴───────────────────────┘
+```
+
+---
+
+### Ambient Identity (identidade ambiente)
+
+Quando o usuário está no contexto de um time específico, a identidade visual do time permeia sutilmente o fundo. Inspirado no Spotify (páginas de artista), Linear (workspace accent color) e nos apps da NBA/NFL.
+
+**Implementação:**
+```css
+/* Gradient radial no topo da página do time, usando cor primária do time */
+.team-hero {
+  background: radial-gradient(
+    ellipse 80% 300px at 50% -60px,
+    color-mix(in srgb, var(--team-primary) 18%, transparent),
+    transparent
+  );
+}
+```
+
+**Regras:**
+- Opacidade máxima: 20% da cor primária do time
+- Nunca comprometer a legibilidade do texto (`--color-frost` sobre o gradient)
+- Só aplica-se ao hero/banner — nunca à tabela de dados
+- Verifica luminância: times com cor muito escura (#000000, #111...) usam a cor secundária
+
+---
+
+### Data Hero Stats
+
+Componente de "stat em destaque" — número grande com contexto. Usar em summaries de time e highlights de competição.
+
+```
+┌─────────────────┐
+│      76         │  ← font-size: 38px, font-weight: 500, letter-spacing: -0.03em
+│   PONTOS        │  ← 10px, uppercase, letter-spacing: 0.1em, frost/40
+│   em 2013       │  ← 11px, frost/30
+└─────────────────┘
+```
+
+**Variante com delta (comparação ano anterior):**
+```
+│      76    +12  │  ← delta em signal (positivo) ou alert (negativo), 14px
+```
+
+**Grade de 3 stats por linha — breakpoint sm+:**
+```
+┌─────────┬─────────┬─────────┐
+│   76    │   23    │    7    │
+│  PONTOS │ VITÓRIAS│ EMPATES │
+└─────────┴─────────┴─────────┘
+```
+
+---
+
+### Skeleton Loaders
+
+Nunca spinner. Skeleton sempre. Mostra a forma do conteúdo que vai chegar — reduz percepção de latência.
+
+**Regras:**
+- Cor base: `#1C2730` (Slate)
+- Shimmer: `background: linear-gradient(90deg, Slate 0%, #253040 50%, Slate 100%)` animando `background-position`
+- Duration: 1.5s infinite
+- Nunca mostrar skeleton por mais de 3s — após isso, mostrar empty state
+
+**Componentes que precisam de skeleton:**
+- `StandingsTable` — simular linhas da tabela (20 rows, altura 40px each)
+- `ScorerRow` — simular 10 linhas com dot + nome + número
+- `TeamIdentityBanner` — simular o bloco de stats
+
+**Implementação base (Tailwind):**
+```tsx
+function SkeletonRow({ cols = 6 }: { cols?: number }) {
+  return (
+    <tr className="border-b border-white/5">
+      {Array.from({ length: cols }).map((_, i) => (
+        <td key={i} className="px-2 py-3">
+          <div className="h-3 rounded bg-slate animate-pulse" style={{ width: `${60 + Math.random() * 30}%` }} />
+        </td>
+      ))}
+    </tr>
+  );
+}
+```
+
+---
+
+### Empty States
+
+Não é "Nenhum dado disponível". É uma oportunidade de navegação.
+
+**Estrutura:**
+```
+[ícone sutil — 32px, frost/15]
+Texto primário — frost/40, 14px
+Texto de ação — frost/25, 12px, com link ou CTA
+
+Ex: "Classificação não calculada para esta temporada."
+    "Execute --mode=standings para gerar."   ← para ambiente dev
+    "Dados ainda não disponíveis."            ← para usuário final
+```
+
+**Regras:**
+- Ícone: sempre `frost/15` (não colorido, não chama atenção desnecessária)
+- Texto primário: `frost/40`
+- CTA/link: `signal` ou `frost/60` com `hover:text-signal`
+- Padding vertical mínimo: `py-12`
+- Nunca usar "Ops!", "Uh oh" ou linguagem de erro quando não é um erro
+
+---
+
+### Form Trend Indicator (sparkline de pontos)
+
+Mini-gráfico de barras inline para mostrar evolução ao longo do tempo. Implementado com SVG inline — sem biblioteca de charts.
+
+```tsx
+function PointsSparkline({ values }: { values: number[] }) {
+  const max = Math.max(...values);
+  const W = 80, H = 24, gap = 2;
+  const bw = (W - gap * (values.length - 1)) / values.length;
+  return (
+    <svg width={W} height={H} className="overflow-visible">
+      {values.map((v, i) => {
+        const h = (v / max) * H;
+        const x = i * (bw + gap);
+        return <rect key={i} x={x} y={H - h} width={bw} height={h}
+                     rx={1} fill={i === values.length - 1 ? "#00C896" : "#1C2730"} />;
+      })}
+    </svg>
+  );
+}
+```
+
+---
+
+## Tendências 2025–2026 aplicadas ao Scout
+
+Curado de Dribbble, Awwwards, Linear blog, Apple HIG, e apps de referência (Sofascore, OneFootball, ESPN, NBA App).
+
+| Tendência | Como aplica ao Scout | Onde implementar |
+|-----------|---------------------|-----------------|
+| **Bento Grid** | Layout de páginas de time e competição no desktop | TeamPage, CompetitionPage |
+| **Ambient Identity** | Cor do time no fundo da TeamPage (gradient radial sutil) | TeamPage hero |
+| **Data Hero Stats** | Números grandes com contexto na summary do time | TeamPage banner, CompetitionPage highlights |
+| **Skeleton Loaders** | Substituir todos os estados de loading por skeletons | Todos os componentes de dados |
+| **Sticky contextual header** | Ao scrollar a tabela, o header fica visível com o nome da competição | StandingsTable |
+| **Micro-interaction em hover** | Linha da tabela: background sutil + indicador de link no nome do time | StandingsTable, TeamHistory |
+| **Inline stat bars** | Na página de time, barra de % vitórias/empates/derrotas ao lado dos números | TeamPage |
+| **Progressive disclosure** | Na home, match card expande inline sem navegar; na competition, top scorers colapsáveis | MatchCard, CompetitionPage |
+| **Semantic color at scale** | Cores de zona da tabela com gradiente de intensidade (mais saturado = mais relevante) | StandingsTable zones |
+| **Números com magnitude** | Sparkline de pontos por temporada na página do time | TeamPage sidebar |
+
+### O que NÃO importar das tendências
+- **Glassmorphism pesado**: backdrop-filter blur em componentes de dados prejudica legibilidade. Usar apenas em overlays/modais.
+- **Gradientes de aurora**: bonito em landing pages, ilegível em tabelas. Apenas no hero da TeamPage.
+- **Fontes display (ex: Syne, Clash Display)**: Inter já é a escolha certa para dados densos. Não trocar.
+- **Modo claro**: Scout é dark-first por filosofia de produto. Não adicionar light mode antes do MVP validado.
+- **Micro-animações em dados ao vivo**: animar números que mudam frequentemente cansa o olho. Só piscar uma vez na mudança.
+
+---
+
+## Guia de preenchimento por situação
+
+### "Tenho dados, mas a página parece esparsa"
+1. Adicionar Data Hero Stats com os 3 números mais relevantes do contexto
+2. Verificar se há um Bento Grid possível (dividir coluna única em 2 colunas no desktop)
+3. Adicionar Form Trend Indicator se há série temporal disponível
+
+### "Não tenho dados ainda"
+1. Skeleton Loader — nunca tela em branco
+2. Empty state com texto específico e ação possível
+3. Se dados existem mas estão em outra página, adicionar link contextual
+
+### "Tenho uma coluna vazia à direita"
+1. Verificar o que o usuário provavelmente quer saber a seguir (contexto)
+2. Candidatos ordenados: próximas partidas > destaques da rodada > stats da temporada > H2H mais comum
+3. Se nenhum cabe, reduzir a coluna para zero e expandir o conteúdo principal
+
+### "O scroll é longo demais sem pontos de referência"
+1. Adicionar section headers com sticky position e fundo levemente opaco
+2. Quebrar em tabs quando há mais de 3 categorias de informação distintas
+3. Sticky summary no topo da tabela ao scrollar (nome da competição + rodada atual)
+
+---
+
+## Referências de UX — concorrentes
+
+Sites de esporte com mais tráfego e o que fazem bem (e o que evitar):
+
+| Site | ~Visitas/mês | Ponto forte principal |
+|---|---|---|
+| FlashScore | 150M | Densidade de informação, favoritos, push notifications |
+| SofaScore | 70M | Ratings de jogadores, heatmaps, xG, design limpo |
+| FotMob | 30M | Mobile-first, momentum chart, UX mais enxuta |
+| WhoScored | 15M | Ratings algorítmicos, formações, stats por partida |
+
+### O que vale implementar no Scout
+
+| Padrão | Descrição | Prioridade |
+|---|---|---|
+| **Sticky competition header** | Header da competição fica fixo ao scrollar lista de partidas | Alta |
+| **Form dot com tooltip** | Hover no dot de forma mostra "V 2-0 Flamengo, 14 abr" | Alta |
+| **Próximo jogo no card de time** | Na página de time, bloco de "Próxima partida" sempre visível | Alta |
+| **Match momentum graph** | Gráfico de domínio ao longo dos 90min (pressão, posse, chutes) | Média |
+| **Player rating per match** | Nota 1–10 por jogador calculada de stats de match_events | Média |
+| **Favoritos com live badge** | Competições/times favoritados pulsam quando há jogo ao vivo | Média |
+| **H2H rápido no card** | Ao expandir partida, mini-histórico de confrontos diretos | Baixa |
+
+### O que NÃO copiar dos concorrentes
+
+- Anúncios interstitial (FlashScore) — destroem o fluxo
+- Odds em todo lugar da tela — Scout faz contextual na partida, não em listas
+- Scroll infinito vertical sem agrupamento por data/competição
+- Login obrigatório para ver qualquer dado histórico
+
+### Regra de espaço vazio derivada desta análise
+
+**Se dados existem mas são esparsos (< 3 itens ou todos com valor mínimo), mostrar igualmente — dados esparsos + destaques sempre melhor que vazio.** Exemplo: 4 artilheiros com 1 gol cada → mostrar artilheiros + destaques da temporada.
+
+---
+
 ## Checklist de design para novos componentes
 
 Antes de finalizar qualquer componente novo:
