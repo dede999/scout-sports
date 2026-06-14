@@ -10,19 +10,8 @@ jobs:
   backend:
     name: Backend (Go)
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: scout_test
-          POSTGRES_USER: scout
-          POSTGRES_PASSWORD: scout
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
-        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 5
+    # No postgres/redis services needed: store tests use testcontainers-go,
+    # which pulls its own postgres:16-alpine via the runner's Docker socket.
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v5
@@ -32,11 +21,14 @@ jobs:
       - name: go vet
         working-directory: apps/api
         run: go vet ./...
-      - name: Unit tests
+      - name: Tests (unit + integration)
         working-directory: apps/api
         run: go test -race -coverprofile=coverage.out ./...
-      - uses: securego/gosec@master
-        with: { args: ./apps/api/... }
+      - name: gosec
+        working-directory: apps/api
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          gosec ./...
 
   api-hurl:
     name: API Integration (Hurl)
