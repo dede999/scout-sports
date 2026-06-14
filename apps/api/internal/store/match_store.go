@@ -24,24 +24,11 @@ type MatchFilter struct {
 	Status        string
 	DateStart     *time.Time
 	DateEnd       *time.Time
+	DateFrom      *time.Time // lower bound only (no upper bound)
 	CompetitionID string
 	Limit         int
 	OrderDesc     bool
 }
-
-const matchSelectCols = `
-	m.id, m.sport_id, m.competition_id, m.stage_id,
-	m.home_team_id, m.away_team_id, m.scheduled_at, m.status,
-	m.score, m.clock, m.stats, m.external_id, m.series_id,
-	ht.id, ht.name, ht.abbr, ht.colors, ht.crest_url,
-	at.id, at.name, at.abbr, at.colors, at.crest_url,
-	c.id, c.name, c.slug, c.country_code, c.tier`
-
-const matchJoins = `
-	FROM matches m
-	JOIN teams ht ON ht.id = m.home_team_id
-	JOIN teams at ON at.id = m.away_team_id
-	LEFT JOIN competitions c ON c.id = m.competition_id`
 
 func scanMatch(row pgx.Row) (*domain.Match, error) {
 	var (
@@ -58,7 +45,7 @@ func scanMatch(row pgx.Row) (*domain.Match, error) {
 	err := row.Scan(
 		&m.ID, &m.SportID, &m.CompetitionID, &m.StageID,
 		&m.HomeTeamID, &m.AwayTeamID, &m.ScheduledAt, &m.Status,
-		&scoreRaw, &clockRaw, &statsRaw, &externalID, &seriesID,
+		&scoreRaw, &clockRaw, &statsRaw, &externalID, &seriesID, &m.Round,
 		&ht.ID, &ht.Name, &ht.Abbr, &htColorsRaw, &htCrestURL,
 		&at.ID, &at.Name, &at.Abbr, &atColorsRaw, &atCrestURL,
 		&compID, &compName, &compSlug, &compCountry, &compTier,
@@ -98,40 +85,46 @@ func scanMatch(row pgx.Row) (*domain.Match, error) {
 	return &m, nil
 }
 
+// List fetches matches filtered by the given criteria.
+// The WHERE clause is built dynamically; only clause structure is interpolated —
+// all values flow through parameterised placeholders ($N).
 func (s *MatchStore) List(ctx context.Context, f MatchFilter) ([]domain.Match, error) {
 	where := "WHERE 1=1"
 	args := []any{}
-	i := 1
+	n := 1
 
 	if f.Status != "" {
-		where += fmt.Sprintf(" AND m.status = $%d", i)
+		where += fmt.Sprintf(" AND m.status = $%d", n)
 		args = append(args, f.Status)
-		i++
+		n++
 	}
 	if f.DateStart != nil {
-		where += fmt.Sprintf(" AND m.scheduled_at >= $%d AND m.scheduled_at < $%d", i, i+1)
+		where += fmt.Sprintf(" AND m.scheduled_at >= $%d AND m.scheduled_at < $%d", n, n+1)
 		args = append(args, f.DateStart, f.DateEnd)
-		i += 2
+		n += 2
+	} else if f.DateFrom != nil {
+		where += fmt.Sprintf(" AND m.scheduled_at >= $%d", n)
+		args = append(args, f.DateFrom)
+		n++
 	}
 	if f.CompetitionID != "" {
-		where += fmt.Sprintf(" AND m.competition_id = $%d", i)
+		where += fmt.Sprintf(" AND m.competition_id = $%d", n)
 		args = append(args, f.CompetitionID)
-		i++
 	}
 
 	limit := 50
 	if f.Limit > 0 && f.Limit <= 200 {
 		limit = f.Limit
 	}
-
 	order := "ASC"
 	if f.OrderDesc {
 		order = "DESC"
 	}
-	query := fmt.Sprintf("SELECT %s %s %s ORDER BY m.scheduled_at %s LIMIT %d",
-		matchSelectCols, matchJoins, where, order, limit)
 
-	rows, err := s.db.Query(ctx, query, args...)
+	q := fmt.Sprintf("SELECT %s %s %s ORDER BY m.scheduled_at %s LIMIT %d",
+		matchCols, matchJoins, where, order, limit)
+
+	rows, err := s.db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -149,8 +142,8 @@ func (s *MatchStore) List(ctx context.Context, f MatchFilter) ([]domain.Match, e
 }
 
 func (s *MatchStore) GetByID(ctx context.Context, id string) (*domain.Match, error) {
-	query := fmt.Sprintf("SELECT %s %s WHERE m.id = $1", matchSelectCols, matchJoins)
-	m, err := scanMatch(s.db.QueryRow(ctx, query, id))
+	q := fmt.Sprintf("SELECT %s %s WHERE m.id = $1", matchCols, matchJoins)
+	m, err := scanMatch(s.db.QueryRow(ctx, q, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}
@@ -158,13 +151,7 @@ func (s *MatchStore) GetByID(ctx context.Context, id string) (*domain.Match, err
 		return nil, err
 	}
 
-	rows, err := s.db.Query(ctx, `
-		SELECT id, match_id, athlete_id, team_id, type,
-		       clock_snapshot, payload, created_at
-		FROM match_events
-		WHERE match_id = $1
-		ORDER BY created_at ASC
-	`, id)
+	rows, err := s.db.Query(ctx, sqlMatchEvents, id)
 	if err != nil {
 		return nil, err
 	}
@@ -172,17 +159,17 @@ func (s *MatchStore) GetByID(ctx context.Context, id string) (*domain.Match, err
 
 	for rows.Next() {
 		var (
-			ev                        domain.MatchEvent
-			clockRaw, payloadRaw      json.RawMessage
+			ev              domain.MatchEvent
+			clockRaw, plRaw json.RawMessage
 		)
 		if err := rows.Scan(
 			&ev.ID, &ev.MatchID, &ev.AthleteID, &ev.TeamID, &ev.Type,
-			&clockRaw, &payloadRaw, &ev.CreatedAt,
+			&clockRaw, &plRaw, &ev.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(clockRaw, &ev.ClockSnapshot)
-		_ = json.Unmarshal(payloadRaw, &ev.Payload)
+		_ = json.Unmarshal(plRaw, &ev.Payload)
 		m.Events = append(m.Events, ev)
 	}
 	return m, rows.Err()

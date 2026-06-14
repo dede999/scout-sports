@@ -24,14 +24,13 @@ func (s *TeamStore) GetByID(ctx context.Context, id string) (*domain.Team, error
 		colorsRaw json.RawMessage
 		crestURL  *string
 	)
-	err := s.db.QueryRow(ctx, `
-		SELECT id, name, abbr, colors, crest_url
-		FROM teams WHERE id = $1
-	`, id).Scan(&t.ID, &t.Name, &t.Abbr, &colorsRaw, &crestURL)
+	err := s.db.QueryRow(ctx, sqlTeamByID, id).Scan(
+		&t.ID, &t.Name, &t.Abbr, &colorsRaw, &crestURL,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, domain.ErrNotFound
-		}
 		return nil, err
 	}
 	_ = json.Unmarshal(colorsRaw, &t.Colors)
@@ -41,37 +40,36 @@ func (s *TeamStore) GetByID(ctx context.Context, id string) (*domain.Team, error
 	return &t, nil
 }
 
+func (s *TeamStore) GetSportName(ctx context.Context, teamID string) (string, error) {
+	var name string
+	err := s.db.QueryRow(ctx, sqlTeamSportName, teamID).Scan(&name)
+	if err != nil {
+		return "Futebol", nil // safe fallback
+	}
+	return name, nil
+}
+
 func (s *TeamStore) ListHistory(ctx context.Context, teamID string) ([]domain.TeamSeasonGroup, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT
-			tss.season,
-			c.id, c.name, c.slug,
-			tss.finish,
-			tss.final_rank,
-			tss.basic_stats
-		FROM team_season_stats tss
-		JOIN competitions c ON c.id = tss.competition_id
-		WHERE tss.team_id = $1
-		ORDER BY tss.season DESC, c.tier ASC, c.name ASC
-	`, teamID)
+	rows, err := s.db.Query(ctx, sqlTeamHistory, teamID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	grouped := make([]TeamSeasonGroup, 0)
+	grouped := make([]domain.TeamSeasonGroup, 0)
 	idx := map[int]int{} // season → index in grouped
 
 	for rows.Next() {
 		var (
-			sc         domain.SeasonCompetition
-			season     int
-			statsRaw   json.RawMessage
+			sc       domain.SeasonCompetition
+			season   int
+			statsRaw json.RawMessage
 		)
 		if err := rows.Scan(
 			&season,
 			&sc.CompetitionID, &sc.CompetitionName, &sc.CompetitionSlug,
 			&sc.Finish, &sc.FinalRank,
+			&sc.IsLeague,
 			&statsRaw,
 		); err != nil {
 			return nil, err
@@ -88,5 +86,5 @@ func (s *TeamStore) ListHistory(ctx context.Context, teamID string) ([]domain.Te
 	return grouped, rows.Err()
 }
 
-// alias to avoid circular import conflicts
+// alias to avoid circular import conflicts with the domain package
 type TeamSeasonGroup = domain.TeamSeasonGroup
