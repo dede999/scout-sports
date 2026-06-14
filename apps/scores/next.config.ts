@@ -22,7 +22,7 @@ const securityHeaders = [
       "default-src 'self'",
       "script-src 'self' https://pagead2.googlesyndication.com",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: https://cdn.scout.app",
+      "img-src 'self' data: https://cdn.scout.app https://media.api-sports.io",
       `connect-src ${connectSrc}`,
       "frame-src https://googleads.g.doubleclick.net",
       "frame-ancestors 'none'",
@@ -35,7 +35,10 @@ const nextConfig: NextConfig = {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },
   images: {
-    remotePatterns: [{ protocol: "https", hostname: "cdn.scout.app" }],
+    remotePatterns: [
+      { protocol: "https", hostname: "cdn.scout.app" },
+      { protocol: "https", hostname: "media.api-sports.io" },
+    ],
   },
 };
 

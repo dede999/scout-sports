@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { Match, MatchEvent, MatchEventType, MatchStatus, Team } from "@scout/shared/types";
 import { LiveDot } from "./live-dot";
 import { useLiveMatch } from "@/lib/ws";
@@ -26,22 +26,36 @@ const EVENT_ICON: Partial<Record<MatchEventType, string>> = {
 
 function TeamCrest({ team }: { team?: Team }) {
   if (!team) return <div className="w-7 h-7 rounded-full bg-slate shrink-0" />;
-  if (team.crest_url) {
-    return (
-      <img
-        src={team.crest_url}
-        alt={team.name}
-        className="w-7 h-7 object-contain shrink-0"
-      />
-    );
-  }
-  return (
+
+  const fallback = (
     <div
       className="w-7 h-7 rounded-full flex items-center justify-center text-[9px] font-bold text-white shrink-0"
       style={{ backgroundColor: team.colors?.primary ?? "#1C2730" }}
     >
       {team.abbr?.trim().slice(0, 3) ?? "?"}
     </div>
+  );
+
+  if (!team.crest_url) return fallback;
+
+  return (
+    <img
+      src={team.crest_url}
+      alt={team.name}
+      className="w-7 h-7 object-contain shrink-0"
+      onError={(e) => {
+        const el = e.currentTarget;
+        el.style.display = "none";
+        const parent = el.parentElement;
+        if (parent) {
+          const div = document.createElement("div");
+          div.className = "w-7 h-7 rounded-full flex items-center justify-center text-[9px] font-bold text-white shrink-0";
+          div.style.backgroundColor = team.colors?.primary ?? "#1C2730";
+          div.textContent = team.abbr?.trim().slice(0, 3) ?? "?";
+          parent.insertBefore(div, el);
+        }
+      }}
+    />
   );
 }
 
@@ -122,19 +136,23 @@ export function MatchCard({ match: initial, plain = false }: { match: Match; pla
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<Match | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const fetchAttempted = useRef(false);
   const live = useLiveMatch<Match>(initial.id);
   const match = live ?? initial;
 
-  // Lazy-fetch full match detail (events) on first expand
+  // Lazy-fetch full match detail (events) on first expand.
+  // useRef guards against re-fetching: once attempted (success or failure),
+  // we never retry — avoids an infinite loop when the response has no events.
   useEffect(() => {
-    if (!open || detail || loadingDetail) return;
+    if (!open || fetchAttempted.current) return;
+    fetchAttempted.current = true;
     setLoadingDetail(true);
     fetch(`${API}/v1/matches/${match.id}`)
       .then(r => r.json())
       .then(({ data }) => setDetail(data as Match))
       .catch(() => {})
       .finally(() => setLoadingDetail(false));
-  }, [open, match.id, detail, loadingDetail]);
+  }, [open, match.id]);
 
   const displayMatch = detail ?? match;
   const score  = match.score  as Score;

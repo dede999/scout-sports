@@ -1,4 +1,4 @@
-import type { Match, Standing, TeamHistory, CompetitionSeason, TopScorer, TopCard } from "@scout/shared/types";
+import type { Match, Standing, TeamHistory, CompetitionMeta, CompetitionSeason, TopScorer, TopCard, KnockoutRound } from "@scout/shared/types";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
@@ -6,6 +6,7 @@ type MatchesParams = {
   status?: string;
   today?: boolean;
   date?: string;
+  from_date?: string;
   competition_id?: string;
   limit?: number;
   order?: "asc" | "desc";
@@ -24,12 +25,13 @@ async function get<T>(path: string, init?: RequestInit): Promise<T | null> {
 
 export async function fetchMatches(params: MatchesParams = {}): Promise<Match[]> {
   const qs = new URLSearchParams();
-  if (params.status)        qs.set("status", params.status);
-  if (params.today)         qs.set("today", "1");
-  if (params.date)          qs.set("date", params.date);
+  if (params.status)         qs.set("status", params.status);
+  if (params.today)          qs.set("today", "1");
+  if (params.date)           qs.set("date", params.date);
+  if (params.from_date)      qs.set("from_date", params.from_date);
   if (params.competition_id) qs.set("competition_id", params.competition_id);
-  if (params.limit)         qs.set("limit", String(params.limit));
-  if (params.order)         qs.set("order", params.order);
+  if (params.limit)          qs.set("limit", String(params.limit));
+  if (params.order)          qs.set("order", params.order);
 
   const query = qs.toString() ? `?${qs}` : "";
   return (await get<Match[]>(`/v1/matches${query}`, { next: { revalidate: 30 } })) ?? [];
@@ -59,4 +61,13 @@ export async function fetchTopScorers(slug: string, season: number, limit = 20):
 export async function fetchTopCards(slug: string, season: number, limit = 10): Promise<TopCard[]> {
   const qs = new URLSearchParams({ season: String(season), limit: String(limit) });
   return (await get<TopCard[]>(`/v1/competitions/${slug}/cards?${qs}`, { next: { revalidate: 3600 } })) ?? [];
+}
+
+export async function fetchCompetitions(): Promise<CompetitionMeta[]> {
+  return (await get<CompetitionMeta[]>("/v1/competitions", { next: { revalidate: 3600 } })) ?? [];
+}
+
+export async function fetchRounds(slug: string, season: number): Promise<KnockoutRound[]> {
+  const qs = new URLSearchParams({ season: String(season) });
+  return (await get<KnockoutRound[]>(`/v1/competitions/${slug}/rounds?${qs}`, { next: { revalidate: 60 } })) ?? [];
 }

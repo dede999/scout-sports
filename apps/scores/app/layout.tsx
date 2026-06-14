@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import Script from "next/script";
 import { Suspense } from "react";
 import { getUser } from "@/lib/auth";
+import { NavbarServer } from "@/components/navbar-server";
 import "@/app/globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
@@ -29,9 +30,12 @@ async function AdsInjector() {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="pt-BR" className={inter.variable}>
-      <body className="bg-carbon text-frost antialiased">
+      <body className="bg-carbon text-frost antialiased" suppressHydrationWarning>
         <Suspense>
           <AdsInjector />
+        </Suspense>
+        <Suspense fallback={<div className="h-12 border-b border-white/5 bg-carbon" />}>
+          <NavbarServer />
         </Suspense>
         {children}
       </body>

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import type { Match, MatchEvent, MatchEventType, Team } from "@scout/shared/types";
 import { fetchMatch } from "@/lib/api";
-import { LiveDot } from "@/components/live-dot";
+import { LiveScoreDisplay } from "@/components/live-score";
 import { MatchDetailTabs } from "@/components/match-detail/tabs";
 
 export const dynamic = "force-dynamic";
@@ -63,41 +63,40 @@ function MatchHeader({ match }: { match: Match }) {
       <div className="flex items-center gap-4">
         <TeamBlock team={match.home_team} align="left" />
 
-        <div className="flex flex-col items-center gap-1 shrink-0">
-          {(isLive || match.status === "finished") ? (
-            <span className="text-frost text-4xl font-bold tabular-nums tracking-tight">
-              {score.home ?? 0}
-              <span className="text-frost/20 mx-2.5">—</span>
-              {score.away ?? 0}
-            </span>
-          ) : (
-            <span className="text-frost/50 text-lg font-mono">
-              {new Date(match.scheduled_at).toLocaleTimeString("pt-BR", {
-                hour: "2-digit", minute: "2-digit",
-              })}
-            </span>
-          )}
-
-          {match.status === "live" && (
-            <div className="flex items-center gap-1.5 text-signal text-sm">
-              <LiveDot />
-              <span className="font-mono text-xs">{formatClock(clock)}</span>
-            </div>
-          )}
-          {match.status === "halftime" && (
-            <span className="text-gold text-xs font-medium">Intervalo</span>
-          )}
-          {match.status === "finished" && (
-            <span className="text-frost/30 text-xs">Encerrado</span>
-          )}
-          {match.status === "scheduled" && (
-            <span className="text-frost/30 text-xs">
-              {new Date(match.scheduled_at).toLocaleDateString("pt-BR", {
-                day: "2-digit", month: "short",
-              })}
-            </span>
-          )}
-        </div>
+        {(isLive || match.status === "halftime") ? (
+          <LiveScoreDisplay
+            matchId={match.id}
+            initialStatus={match.status}
+            initialScore={score}
+            initialClock={clock}
+          />
+        ) : (
+          <div className="flex flex-col items-center gap-1 shrink-0">
+            {match.status === "finished" ? (
+              <>
+                <span className="text-frost text-4xl font-bold tabular-nums tracking-tight">
+                  {score.home ?? 0}
+                  <span className="text-frost/20 mx-2.5">—</span>
+                  {score.away ?? 0}
+                </span>
+                <span className="text-frost/30 text-xs">Encerrado</span>
+              </>
+            ) : (
+              <>
+                <span className="text-frost/50 text-lg font-mono">
+                  {new Date(match.scheduled_at).toLocaleTimeString("pt-BR", {
+                    hour: "2-digit", minute: "2-digit",
+                  })}
+                </span>
+                <span className="text-frost/30 text-xs">
+                  {new Date(match.scheduled_at).toLocaleDateString("pt-BR", {
+                    day: "2-digit", month: "short",
+                  })}
+                </span>
+              </>
+            )}
+          </div>
+        )}
 
         <TeamBlock team={match.away_team} align="right" />
       </div>

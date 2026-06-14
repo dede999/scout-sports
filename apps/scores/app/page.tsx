@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { fetchMatches } from "@/lib/api";
 import { MatchCard } from "@/components/match-card";
+import { FeaturedMatchBanner } from "@/components/featured-match-banner";
 import type { Match, CompetitionMeta } from "@scout/shared/types";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +54,42 @@ function liveCount(matches: Match[]): number {
   return matches.filter(m => m.status === "live" || m.status === "halftime").length;
 }
 
+type FeaturedMatch = {
+  match: Match;
+  variant: "live" | "upcoming";
+  competitionName: string;
+  competitionSlug: string;
+  season: number;
+} | null;
+
+function pickFeatured(groups: CompGroup[]): FeaturedMatch {
+  // Prefer live match from most important (lowest tier) competition.
+  for (const g of groups) {
+    const live = g.matches.find(m => m.status === "live" || m.status === "halftime");
+    if (live) return {
+      match: live,
+      variant: "live",
+      competitionName: g.competition.name,
+      competitionSlug: g.competition.slug,
+      season: g.season,
+    };
+  }
+  // Fallback: earliest scheduled match today.
+  for (const g of groups) {
+    const upcoming = g.matches
+      .filter(m => m.status === "scheduled")
+      .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0];
+    if (upcoming) return {
+      match: upcoming,
+      variant: "upcoming",
+      competitionName: g.competition.name,
+      competitionSlug: g.competition.slug,
+      season: g.season,
+    };
+  }
+  return null;
+}
+
 // ─── Grouping ─────────────────────────────────────────────────────────────────
 
 type CompGroup = {
@@ -91,6 +128,26 @@ function groupMatches(matches: Match[]): CompGroup[] {
   });
 }
 
+// ─── Upcoming grouping ────────────────────────────────────────────────────────
+
+type UpcomingDay = { dateStr: string; groups: CompGroup[] };
+
+function groupUpcoming(matches: Match[]): UpcomingDay[] {
+  const byDate = new Map<string, Match[]>();
+  for (const m of matches) {
+    const d = m.scheduled_at.slice(0, 10);
+    const arr = byDate.get(d) ?? [];
+    arr.push(m);
+    byDate.set(d, arr);
+  }
+  return [...byDate.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([dateStr, dayMatches]) => ({
+      dateStr,
+      groups: groupMatches(dayMatches),
+    }));
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default async function HomePage({ searchParams }: Props) {
@@ -102,14 +159,20 @@ export default async function HomePage({ searchParams }: Props) {
   const matches = await fetchMatches({ date, limit: 100 });
   const groups = groupMatches(matches);
   const totalLive = liveCount(matches);
+  const featured = isToday ? pickFeatured(groups) : null;
 
-  // When empty: find the most recent date with data to offer a jump link.
+  // When empty: find last date with data + next scheduled matches.
   let lastDate: string | null = null;
+  let upcomingMatches: Match[] = [];
   if (groups.length === 0) {
-    const recent = await fetchMatches({ order: "desc", limit: 1 });
-    if (recent.length > 0) {
-      lastDate = recent[0].scheduled_at.slice(0, 10);
-    }
+    const [recent, upcoming] = await Promise.all([
+      fetchMatches({ order: "desc", limit: 1 }),
+      isToday
+        ? fetchMatches({ status: "scheduled", from_date: today, order: "asc", limit: 30 })
+        : Promise.resolve([] as Match[]),
+    ]);
+    if (recent.length > 0) lastDate = recent[0].scheduled_at.slice(0, 10);
+    upcomingMatches = upcoming;
   }
 
   const prevDate = addDays(date, -1);
@@ -118,6 +181,17 @@ export default async function HomePage({ searchParams }: Props) {
 
   return (
     <main className="max-w-6xl mx-auto px-4 py-6">
+
+      {/* ── Featured match banner ─────────────────────────────── */}
+      {featured && (
+        <FeaturedMatchBanner
+          match={featured.match}
+          variant={featured.variant}
+          competitionName={featured.competitionName}
+          competitionSlug={featured.competitionSlug}
+          season={featured.season}
+        />
+      )}
 
       {/* ── Date navigation ───────────────────────────────────── */}
       <div className="flex items-center justify-between mb-6">
@@ -194,17 +268,73 @@ export default async function HomePage({ searchParams }: Props) {
         {/* Main feed */}
         <div className={groups.length === 0 ? "lg:col-span-2" : ""}>
           {groups.length === 0 ? (
-            <div className="py-16 flex flex-col items-center gap-4 text-center">
-              <p className="text-frost/40 text-sm">
-                Sem partidas em {formatDateLabel(date)}.
-              </p>
-              {lastDate && lastDate !== date && (
-                <Link
-                  href={`/?date=${lastDate}`}
-                  className="text-signal hover:underline text-sm"
-                >
-                  Ver último dia com partidas ({formatDateShort(lastDate)}) →
-                </Link>
+            <div className="space-y-6">
+              {/* Empty day notice */}
+              <div className="flex items-center justify-between py-4 px-1">
+                <p className="text-frost/40 text-sm">
+                  Sem partidas em {formatDateLabel(date)}.
+                </p>
+                {lastDate && lastDate !== date && (
+                  <Link
+                    href={`/?date=${lastDate}`}
+                    className="text-signal hover:text-signal/70 text-sm transition-colors shrink-0 ml-4"
+                  >
+                    ← Último dia com jogos
+                  </Link>
+                )}
+              </div>
+
+              {/* Upcoming matches grouped by date */}
+              {upcomingMatches.length > 0 && (
+                <div>
+                  <h2 className="text-frost/50 text-xs font-semibold uppercase tracking-wider mb-4 px-1">
+                    Próximas partidas
+                  </h2>
+                  <div className="space-y-6">
+                    {groupUpcoming(upcomingMatches).map(({ dateStr, groups: dGroups }) => (
+                      <div key={dateStr}>
+                        <p className="text-frost/30 text-xs font-medium capitalize mb-3 px-1">
+                          {formatDateLabel(dateStr)}
+                        </p>
+                        <div className="space-y-4">
+                          {dGroups.map(g => {
+                            const flag = countryFlag(g.competition.country_code);
+                            const compHref = `/competitions/${g.competition.slug}/${g.season}`;
+                            return (
+                              <section key={g.competition.id}>
+                                <div className="flex items-center justify-between mb-2 px-0.5">
+                                  <Link href={compHref} className="flex items-center gap-2 group/comp">
+                                    {flag && <span className="text-sm leading-none">{flag}</span>}
+                                    <span className="text-frost/50 group-hover/comp:text-frost text-xs font-semibold tracking-widest uppercase transition-colors">
+                                      {g.competition.name}
+                                    </span>
+                                  </Link>
+                                  <Link href={compHref} className="text-frost/25 hover:text-signal text-xs transition-colors">
+                                    Tabela →
+                                  </Link>
+                                </div>
+                                <div className="bg-ink rounded-xl overflow-hidden divide-y divide-white/5">
+                                  {g.matches.map(m => (
+                                    <MatchCard key={m.id} match={m} plain />
+                                  ))}
+                                </div>
+                              </section>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* No upcoming matches at all */}
+              {upcomingMatches.length === 0 && (
+                <div className="py-12 text-center">
+                  <p className="text-frost/20 text-sm">
+                    Nenhuma partida agendada nos próximos dias.
+                  </p>
+                </div>
               )}
             </div>
           ) : (
