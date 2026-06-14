@@ -99,6 +99,20 @@ func (c *Client) Fixtures(ctx context.Context, leagueID, season int) ([]FixtureI
 	return resp.Response, nil
 }
 
+// LiveFixtures returns all fixtures currently in progress across all leagues.
+// Calls /fixtures?live=all — counts as one request against the quota.
+func (c *Client) LiveFixtures(ctx context.Context) ([]FixtureItem, error) {
+	body, err := c.get(ctx, "/fixtures", map[string]string{"live": "all"})
+	if err != nil {
+		return nil, err
+	}
+	var resp Response[FixtureItem]
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("api-football parse live fixtures: %w", err)
+	}
+	return resp.Response, nil
+}
+
 // Statistics returns per-team stats for a single finished fixture.
 // Returns nil, nil when stats are not yet available.
 func (c *Client) Statistics(ctx context.Context, fixtureID int) ([]StatisticsItem, error) {
@@ -129,6 +143,27 @@ func (c *Client) Events(ctx context.Context, fixtureID int) ([]EventItem, error)
 		return nil, fmt.Errorf("api-football parse events: %w", err)
 	}
 	return resp.Response, nil
+}
+
+// GroupStandings fetches the standings for a group-stage competition from
+// api-football and returns a slice-of-slices (one per group). Returns nil
+// when the competition has no standings data yet.
+func (c *Client) GroupStandings(ctx context.Context, leagueID, season int) ([][]TeamStandingItem, error) {
+	body, err := c.get(ctx, "/standings", map[string]string{
+		"league": strconv.Itoa(leagueID),
+		"season": strconv.Itoa(season),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var resp Response[StandingsResponseItem]
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("api-football parse standings: %w", err)
+	}
+	if len(resp.Response) == 0 {
+		return nil, nil
+	}
+	return resp.Response[0].League.Standings, nil
 }
 
 // Team fetches metadata for a single team by its api-football ID.

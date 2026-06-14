@@ -9,6 +9,9 @@
 //	# Import a range of seasons (results only, saves API quota):
 //	apifootball --mode=historical --from=2012 --to=2023 --skip-stats
 //
+//	# Import multiple leagues for a range:
+//	apifootball --leagues=39,135 --mode=historical --from=2018 --to=2024 --skip-stats
+//
 //	# Import match events (goals, cards) for already-imported seasons:
 //	apifootball --mode=events --from=2010 --to=2016
 //
@@ -17,6 +20,29 @@
 //
 //	# Estimate API quota before importing:
 //	apifootball --mode=estimate --from=2012 --to=2026
+//
+//	# Copa do Mundo 2026 — fixtures + group standings from api-football:
+//	apifootball --leagues=1 --mode=historical --season=2026
+//	apifootball --leagues=1 --mode=standings --season=2026
+//
+// League IDs:
+//
+//	Brasil:
+//	  71   Brasileirão Série A
+//	  73   Copa do Brasil
+//
+//	Inglaterra:
+//	  39   Premier League
+//	  40   Championship
+//	  45   FA Cup
+//
+//	Itália:
+//	  135  Serie A
+//	  136  Serie B
+//	  137  Coppa Italia
+//
+//	Internacional:
+//	  1    FIFA World Cup (HasGroups=true — standings from API, not computed)
 //
 // Environment variables:
 //
@@ -45,13 +71,14 @@ import (
 
 func main() {
 	var (
-		mode      = flag.String("mode", "historical", "historical | events | standings | rebuild-stats | estimate")
+		mode      = flag.String("mode", "historical", "historical | events | standings | rebuild-stats | estimate | live")
 		season    = flag.Int("season", 0, "single season to import (overrides --from/--to)")
 		from      = flag.Int("from", 2012, "first season of a range")
 		to        = flag.Int("to", time.Now().Year(), "last season of a range (inclusive)")
 		skipStats = flag.Bool("skip-stats", false, "skip per-match statistics API calls (saves quota)")
-		leagueIDs = flag.String("leagues", "71", "comma-separated api-football league IDs (71=Série A, 73=Copa do Brasil)")
+		leagueIDs = flag.String("leagues", "", "comma-separated api-football league IDs (omit for interactive picker)")
 		rate      = flag.Int("rate", 30, "API requests per minute (30 for Pro plan, 10 for Free)")
+		workers   = flag.Int("workers", 15, "concurrent fixture processors (default 15)")
 		force     = flag.Bool("force", false, "for --mode=standings: skip the events-fetched guard")
 	)
 	flag.Parse()
@@ -63,7 +90,17 @@ func main() {
 	apiKey := mustEnv("API_FOOTBALL_KEY")
 	dbURL := mustEnv("DATABASE_URL")
 
-	leagues := resolveLeagues(*leagueIDs)
+	var leagues []apifootball.LeagueConfig
+	if *mode != "rebuild-stats" && *leagueIDs == "" {
+		var err error
+		leagues, err = selectLeagues()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	} else {
+		leagues = resolveLeagues(*leagueIDs)
+	}
 	fromYear, toYear := resolveRange(*season, *from, *to)
 
 	// ─── Estimate mode ────────────────────────────────────────────────────────
@@ -119,9 +156,29 @@ func main() {
 
 	client := apifootball.NewClient(apiKey, *rate)
 	store := apifootball.NewStore(db)
-	imp := apifootball.NewImporter(client, store, *skipStats, &stop)
+	imp := apifootball.NewImporter(client, store, *skipStats, *workers, &stop)
 
 	startTime := time.Now()
+
+	// ─── Live polling loop (30s) ──────────────────────────────────────────────
+	if *mode == "live" {
+		slog.Info("live poller starting", "interval", "30s")
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			summary, err := imp.PollLive(ctx)
+			if err != nil {
+				slog.Error("live poll failed", "err", err)
+			} else {
+				slog.Info("live poll", "live_fixtures", summary.Fixtures, "updated", summary.Updated)
+			}
+			select {
+			case <-ticker.C:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
 
 	// ─── Standings aggregation (no API calls) ────────────────────────────────
 	if *mode == "standings" {
@@ -182,7 +239,7 @@ func main() {
 		}
 
 	eventsDone:
-		// Rebuild stats from all stored events
+		// Rebuild athlete_season_stats from all stored events.
 		fmt.Printf("\nRebuilding athlete_season_stats…\n")
 		w := events.New(db)
 		if err := w.RebuildFromDB(ctx); err != nil {
@@ -190,9 +247,34 @@ func main() {
 			os.Exit(1)
 		}
 
+		// Auto-recalculate standings for every season that now has all events.
+		// The guard inside ImportStandings skips seasons still missing events,
+		// so this is safe to run unconditionally after a partial import.
+		fmt.Printf("\nRecalculando standings para temporadas com eventos completos…\n")
+		standingsWritten := 0
+		for _, league := range leagues {
+			for season := fromYear; season <= toYear; season++ {
+				if stop.Load() {
+					break
+				}
+				ss, err := imp.ImportStandings(ctx, league, season, false)
+				if err != nil {
+					slog.Warn("standings recalc failed", "league", league.Slug, "season", season, "error", err)
+					continue
+				}
+				if ss.Skipped {
+					fmt.Printf("  ⚠  %d %s — standings: %s\n", season, league.Name, ss.Reason)
+				} else {
+					fmt.Printf("  ✓  %d %s — standings: %d times\n", season, league.Name, ss.Teams)
+					standingsWritten += ss.Teams
+				}
+			}
+		}
+
 		elapsed := time.Since(startTime).Round(time.Second)
 		fmt.Printf("\n── events import complete ──\n")
 		fmt.Printf("   total events   : %d\n", totalEvents)
+		fmt.Printf("   standings rows : %d\n", standingsWritten)
 		fmt.Printf("   total requests : %d\n", client.RequestCount())
 		fmt.Printf("   elapsed        : %s\n", elapsed)
 		return
@@ -298,10 +380,28 @@ func resolveLeagues(ids string) []apifootball.LeagueConfig {
 
 func resolveLeague(id int) apifootball.LeagueConfig {
 	switch id {
+	// Brasil
 	case 71:
 		return apifootball.BrasileiraoSerieA
 	case 73:
 		return apifootball.CopaDoBrasil
+	// Inglaterra
+	case 39:
+		return apifootball.PremierLeague
+	case 40:
+		return apifootball.Championship
+	case 45:
+		return apifootball.FACup
+	// Itália
+	case 135:
+		return apifootball.SerieA
+	case 136:
+		return apifootball.SerieB
+	case 137:
+		return apifootball.CoppaItalia
+	// Internacional
+	case 1:
+		return apifootball.WorldCup2026
 	default:
 		return apifootball.LeagueConfig{
 			ID:   id,

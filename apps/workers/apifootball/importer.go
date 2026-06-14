@@ -10,26 +10,157 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/errgroup"
 )
 
 // LeagueConfig describes a league to import.
 type LeagueConfig struct {
-	ID          int
-	Name        string
-	Slug        string
-	Tier        int
-	CountryCode *string // nil for international competitions
+	ID                int
+	Name              string
+	Slug              string
+	Tier              int
+	CountryCode       *string         // nil for international competitions
+	HasGroups         bool            // true for tournaments with group stage standings from API
+	Transitions       []TransitionDef // qualification/relegation paths; empty for cups
+	SkipRoundPrefixes []string        // round name prefixes excluded from bracket view (qualifying rounds)
 }
 
 var (
+	// ── Brasil ────────────────────────────────────────────────────────────────
 	BrasileiraoSerieA = LeagueConfig{
 		ID: 71, Name: "Brasileirão Série A", Slug: "brasileirao-serie-a",
 		Tier: 1, CountryCode: ptr("BRA"),
+		Transitions: []TransitionDef{
+			{1, 6,   "Libertadores (Grupos)", "#00C896", "direct"},
+			{7, 12,  "Sul-Americana",         "#FACC15", "direct"},
+			{17, 20, "Rebaixamento",          "#FF4D4D", "direct"},
+		},
 	}
-	// Copa do Brasil is the main domestic cup — same tier as Série A.
 	CopaDoBrasil = LeagueConfig{
 		ID: 73, Name: "Copa do Brasil", Slug: "copa-do-brasil",
 		Tier: 1, CountryCode: ptr("BRA"),
+		// knockout cup — no league-table transitions
+	}
+
+	// ── Inglaterra ────────────────────────────────────────────────────────────
+	PremierLeague = LeagueConfig{
+		ID: 39, Name: "Premier League", Slug: "premier-league",
+		Tier: 1, CountryCode: ptr("GBR"),
+		Transitions: []TransitionDef{
+			{1, 4,   "UEFA Champions League",  "#00C896", "direct"},
+			{5, 5,   "UEFA Europa League",     "#378ADD", "direct"},
+			{6, 6,   "UEFA Conference League", "#C084FC", "direct"},
+			{18, 20, "Rebaixamento",           "#FF4D4D", "direct"},
+		},
+	}
+	Championship = LeagueConfig{
+		ID: 40, Name: "Championship", Slug: "championship",
+		Tier: 2, CountryCode: ptr("GBR"),
+		Transitions: []TransitionDef{
+			{1, 2,   "Promoção direta",    "#00C896", "direct"},
+			{3, 6,   "Playoffs de acesso", "#FACC15", "play_in"},
+			{22, 24, "Rebaixamento",       "#FF4D4D", "direct"},
+		},
+	}
+	FACup = LeagueConfig{
+		ID: 45, Name: "FA Cup", Slug: "fa-cup",
+		Tier: 1, CountryCode: ptr("GBR"),
+		// knockout cup — no league-table transitions
+	}
+
+	// ── Itália ────────────────────────────────────────────────────────────────
+	SerieA = LeagueConfig{
+		ID: 135, Name: "Serie A", Slug: "serie-a",
+		Tier: 1, CountryCode: ptr("ITA"),
+		Transitions: []TransitionDef{
+			{1, 4,   "UEFA Champions League",  "#00C896", "direct"},
+			{5, 6,   "UEFA Europa League",     "#378ADD", "direct"},
+			{7, 7,   "UEFA Conference League", "#C084FC", "direct"},
+			{18, 20, "Rebaixamento",           "#FF4D4D", "direct"},
+		},
+	}
+	SerieB = LeagueConfig{
+		ID: 136, Name: "Serie B", Slug: "serie-b",
+		Tier: 2, CountryCode: ptr("ITA"),
+		Transitions: []TransitionDef{
+			{1, 2,   "Promoção direta",    "#00C896", "direct"},
+			{3, 8,   "Playoffs de acesso", "#FACC15", "play_in"},
+			{17, 20, "Rebaixamento",       "#FF4D4D", "direct"},
+		},
+	}
+	CoppaItalia = LeagueConfig{
+		ID: 137, Name: "Coppa Italia", Slug: "coppa-italia",
+		Tier: 1, CountryCode: ptr("ITA"),
+		// knockout cup — no league-table transitions
+	}
+
+	// ── UEFA clubes ───────────────────────────────────────────────────────────
+	// 2024+ format: "League Stage - N" (not "Group Stage"). GetRounds() filters
+	// "League Stage%" globally; qualifying rounds below are filtered via skip_rounds.
+	UCL = LeagueConfig{
+		ID: 2, Name: "UEFA Champions League", Slug: "uefa-champions-league",
+		Tier: 1, HasGroups: true,
+		SkipRoundPrefixes: []string{"1st Qualifying Round", "2nd Qualifying Round", "3rd Qualifying Round", "Play-offs"},
+	}
+	UEL = LeagueConfig{
+		ID: 3, Name: "UEFA Europa League", Slug: "uefa-europa-league",
+		Tier: 2, HasGroups: true,
+		SkipRoundPrefixes: []string{"1st Qualifying Round", "2nd Qualifying Round", "3rd Qualifying Round", "Play-offs"},
+	}
+	UECL = LeagueConfig{
+		ID: 848, Name: "UEFA Conference League", Slug: "uefa-conference-league",
+		Tier: 3, HasGroups: true,
+		SkipRoundPrefixes: []string{"1st Qualifying Round", "2nd Qualifying Round", "3rd Qualifying Round", "Play-offs"},
+	}
+
+	// ── CONMEBOL ──────────────────────────────────────────────────────────────
+	Libertadores = LeagueConfig{
+		ID: 13, Name: "Copa Libertadores", Slug: "copa-libertadores",
+		Tier: 1, HasGroups: true,
+		// "1st/2nd/3rd Round" = qualifying phases before the group stage
+		SkipRoundPrefixes: []string{"1st Round", "2nd Round", "3rd Round"},
+	}
+	SulAmericana = LeagueConfig{
+		ID: 11, Name: "Copa Sul-Americana", Slug: "copa-sul-americana",
+		Tier: 2, HasGroups: true,
+		SkipRoundPrefixes: []string{"1st Round"},
+	}
+
+	// ── CONCACAF ──────────────────────────────────────────────────────────────
+	// ID confirmed as 16; 26 is the defunct International Champions Cup.
+	CONCACAFChampions = LeagueConfig{
+		ID: 16, Name: "CONCACAF Champions League", Slug: "concacaf-champions-league",
+		Tier: 1, HasGroups: false,
+		SkipRoundPrefixes: []string{"1st Round"},
+	}
+
+	// ── AFC ───────────────────────────────────────────────────────────────────
+	// AFC Elite uses "League Phase West/East - N" rounds (not "Group Stage").
+	// GetRounds() filters "League Phase%" globally.
+	AFCChampionsElite = LeagueConfig{
+		ID: 17, Name: "AFC Champions League Elite", Slug: "afc-champions-league-elite",
+		Tier: 1, HasGroups: true,
+		SkipRoundPrefixes: []string{"1st Preliminary Round"},
+	}
+	AFCChampions2 = LeagueConfig{
+		ID: 18, Name: "AFC Champions League Two", Slug: "afc-champions-league-two",
+		Tier: 2, HasGroups: true,
+		SkipRoundPrefixes: []string{"Preliminary Round"},
+	}
+
+	// ── CAF ───────────────────────────────────────────────────────────────────
+	CAFChampions = LeagueConfig{
+		ID: 12, Name: "CAF Champions League", Slug: "caf-champions-league",
+		Tier: 1, HasGroups: true,
+		SkipRoundPrefixes: []string{"1st Preliminary Round", "2nd Preliminary Round"},
+	}
+
+	// ── Internacional ─────────────────────────────────────────────────────────
+	// FIFA World Cup 2026 — 48 teams, 12 groups of 4 (Groups A–L).
+	WorldCup2026 = LeagueConfig{
+		ID: 1, Name: "Copa do Mundo FIFA", Slug: "copa-do-mundo",
+		Tier: 0, CountryCode: nil, HasGroups: true,
+		// group-stage zones are seeded by importGroupStandings via groupLeagueZones()
 	}
 )
 
@@ -47,11 +178,15 @@ type Importer struct {
 	client    *Client
 	store     *Store
 	skipStats bool
+	workers   int         // concurrent fixture processors (default 1)
 	stop      *atomic.Bool // set true externally to halt at next season boundary
 }
 
-func NewImporter(client *Client, store *Store, skipStats bool, stop *atomic.Bool) *Importer {
-	return &Importer{client: client, store: store, skipStats: skipStats, stop: stop}
+func NewImporter(client *Client, store *Store, skipStats bool, workers int, stop *atomic.Bool) *Importer {
+	if workers <= 0 {
+		workers = 1
+	}
+	return &Importer{client: client, store: store, skipStats: skipStats, workers: workers, stop: stop}
 }
 
 // Stopped reports whether a stop has been requested.
@@ -61,14 +196,23 @@ func (im *Importer) Stopped() bool {
 
 // ImportSeason fetches and persists all matches (and optionally stats) for one
 // season of a league. All writes are upserts — safe to re-run.
+// Up to im.workers fixtures are processed concurrently.
 func (im *Importer) ImportSeason(ctx context.Context, league LeagueConfig, season int) (SeasonSummary, error) {
 	reqsBefore := im.client.RequestCount()
 	log := slog.With("league", league.Slug, "season", season)
-	log.Info("import season: start")
+	log.Info("import season: start", "workers", im.workers)
 
-	stageID, err := im.store.EnsureLeagueSeason(ctx, league.Name, league.Slug, season, league.Tier, league.CountryCode)
+	stageID, err := im.store.EnsureLeagueSeason(ctx, league, season)
 	if err != nil {
 		return SeasonSummary{}, fmt.Errorf("ensure season: %w", err)
+	}
+
+	// Resolve competition_id once (shared across workers)
+	var compID string
+	if err := im.store.db.QueryRow(ctx,
+		`SELECT competition_id FROM competition_stages WHERE id = $1`, stageID,
+	).Scan(&compID); err != nil {
+		return SeasonSummary{}, fmt.Errorf("resolve competition_id: %w", err)
 	}
 
 	fixtures, err := im.client.Fixtures(ctx, league.ID, season)
@@ -78,111 +222,147 @@ func (im *Importer) ImportSeason(ctx context.Context, league LeagueConfig, seaso
 	total := len(fixtures)
 	log.Info("fixtures fetched", "count", total)
 
-	var imported, teamsAdded int
+	var (
+		imported   atomic.Int64
+		teamsAdded atomic.Int64
+	)
 
-	for i, f := range fixtures {
-		if err := ctx.Err(); err != nil {
-			fmt.Fprintln(os.Stdout)
-			return SeasonSummary{}, err
-		}
-
-		// Live progress line (overwrites itself on stdout)
-		fmt.Fprintf(os.Stdout, "\r  [%d | %s] %d/%d fixtures │ %d req total",
-			season, league.Name, i+1, total, im.client.RequestCount())
-
-		homeID, newHome, err := im.resolveOrFetch(ctx, f.Teams.Home.ID, f.Teams.Home.Name)
-		if err != nil {
-			return SeasonSummary{}, err
-		}
-		awayID, newAway, err := im.resolveOrFetch(ctx, f.Teams.Away.ID, f.Teams.Away.Name)
-		if err != nil {
-			return SeasonSummary{}, err
-		}
-		if newHome {
-			teamsAdded++
-		}
-		if newAway {
-			teamsAdded++
-		}
-
-		if homeID == "" || awayID == "" {
-			continue
-		}
-
-		scheduledAt, err := time.Parse(time.RFC3339, f.Fixture.Date)
-		if err != nil {
-			scheduledAt, _ = time.Parse("2006-01-02T15:04:05-07:00", f.Fixture.Date)
-		}
-
-		status := mapStatus(f.Fixture.Status.Short)
-		score := map[string]any{}
-		if s := f.Score.FullTime; s.Home != nil && s.Away != nil {
-			score["home"] = *s.Home
-			score["away"] = *s.Away
-		}
-		clock := map[string]any{}
-		if f.Fixture.Status.Elapsed != nil {
-			clock["elapsed"] = *f.Fixture.Status.Elapsed
-		}
-
-		var stats map[string]any
-		if !im.skipStats && status == "finished" {
-			statsItems, err := im.client.Statistics(ctx, f.Fixture.ID)
-			if err != nil {
-				slog.Warn("stats fetch failed, continuing without stats",
-					"fixture_id", f.Fixture.ID, "error", err)
-			} else {
-				stats = MapStats(statsItems)
+	// Background progress ticker — prints a live line every 300ms
+	progStop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(300 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				fmt.Fprintf(os.Stdout, "\r  [%d | %s] %d/%d fixtures │ %d req",
+					season, league.Name, imported.Load(), int64(total), im.client.RequestCount())
+			case <-progStop:
+				return
 			}
 		}
-		if stats == nil {
-			stats = map[string]any{}
-		}
+	}()
 
-		// Resolve competition_id from stage
-		var compID string
-		_ = im.store.db.QueryRow(ctx,
-			`SELECT competition_id FROM competition_stages WHERE id = $1`, stageID,
-		).Scan(&compID)
+	// Concurrent worker pool via errgroup
+	eg, egCtx := errgroup.WithContext(ctx)
+	eg.SetLimit(im.workers)
 
-		m := MatchRow{
-			ID:          fixtureUUID(f.Fixture.ID),
-			SportID:     footballSportID,
-			CompID:      compID,
-			StageID:     stageID,
-			HomeTeamID:  homeID,
-			AwayTeamID:  awayID,
-			ScheduledAt: scheduledAt,
-			Status:      status,
-			Score:       score,
-			Clock:       clock,
-			Stats:       stats,
-			ExternalID:  fmt.Sprintf("apifootball:%d", f.Fixture.ID),
-		}
-
-		if err := im.store.UpsertMatch(ctx, m); err != nil {
-			return SeasonSummary{}, fmt.Errorf("upsert fixture %d: %w", f.Fixture.ID, err)
-		}
-		imported++
+	for _, f := range fixtures {
+		f := f // capture loop variable
+		eg.Go(func() error {
+			if egCtx.Err() != nil {
+				return nil // context cancelled — drain remaining
+			}
+			added, err := im.processFixture(egCtx, f, stageID, compID)
+			if err != nil {
+				return err
+			}
+			imported.Add(1)
+			teamsAdded.Add(int64(added))
+			return nil
+		})
 	}
 
-	// Commit the progress line
-	fmt.Fprintln(os.Stdout)
+	if err := eg.Wait(); err != nil {
+		close(progStop)
+		fmt.Fprintln(os.Stdout)
+		return SeasonSummary{}, err
+	}
+	close(progStop)
+	fmt.Fprintf(os.Stdout, "\r  [%d | %s] %d/%d fixtures │ %d req\n",
+		season, league.Name, imported.Load(), int64(total), im.client.RequestCount())
 
 	if err := im.store.AggregateSeasonStats(ctx, stageID, season); err != nil {
 		return SeasonSummary{}, fmt.Errorf("aggregate season stats: %w", err)
 	}
 
+	n := int(imported.Load())
+	ta := int(teamsAdded.Load())
 	summary := SeasonSummary{
 		League:     league.Name,
 		Season:     season,
-		Imported:   imported,
-		TeamsAdded: teamsAdded,
+		Imported:   n,
+		TeamsAdded: ta,
 		Requests:   im.client.RequestCount() - reqsBefore,
 	}
 	log.Info("import season: complete",
-		"imported", imported, "teams_added", teamsAdded, "requests", summary.Requests)
+		"imported", n, "teams_added", ta, "requests", summary.Requests)
 	return summary, nil
+}
+
+// processFixture handles a single fixture: team resolution, optional stats
+// fetch, and match upsert. Returns the number of new teams created.
+// Safe to call concurrently — all DB writes use ON CONFLICT upserts.
+func (im *Importer) processFixture(ctx context.Context, f FixtureItem, stageID, compID string) (teamsAdded int, err error) {
+	homeID, newHome, err := im.resolveOrFetch(ctx, f.Teams.Home.ID, f.Teams.Home.Name)
+	if err != nil {
+		return 0, err
+	}
+	awayID, newAway, err := im.resolveOrFetch(ctx, f.Teams.Away.ID, f.Teams.Away.Name)
+	if err != nil {
+		return 0, err
+	}
+	if newHome {
+		teamsAdded++
+	}
+	if newAway {
+		teamsAdded++
+	}
+
+	if homeID == "" || awayID == "" {
+		return teamsAdded, nil
+	}
+
+	scheduledAt, err := time.Parse(time.RFC3339, f.Fixture.Date)
+	if err != nil {
+		scheduledAt, _ = time.Parse("2006-01-02T15:04:05-07:00", f.Fixture.Date)
+	}
+
+	status := mapStatus(f.Fixture.Status.Short)
+	score := map[string]any{}
+	if s := f.Score.FullTime; s.Home != nil && s.Away != nil {
+		score["home"] = *s.Home
+		score["away"] = *s.Away
+	}
+	clock := map[string]any{}
+	if f.Fixture.Status.Elapsed != nil {
+		clock["elapsed"] = *f.Fixture.Status.Elapsed
+	}
+
+	var stats map[string]any
+	if !im.skipStats && status == "finished" {
+		statsItems, serr := im.client.Statistics(ctx, f.Fixture.ID)
+		if serr != nil {
+			slog.Warn("stats fetch failed, continuing without stats",
+				"fixture_id", f.Fixture.ID, "error", serr)
+		} else {
+			stats = MapStats(statsItems)
+		}
+	}
+	if stats == nil {
+		stats = map[string]any{}
+	}
+
+	m := MatchRow{
+		ID:          fixtureUUID(f.Fixture.ID),
+		SportID:     footballSportID,
+		CompID:      compID,
+		StageID:     stageID,
+		HomeTeamID:  homeID,
+		AwayTeamID:  awayID,
+		ScheduledAt: scheduledAt,
+		Status:      status,
+		Score:       score,
+		Clock:       clock,
+		Stats:       stats,
+		ExternalID:  fmt.Sprintf("apifootball:%d", f.Fixture.ID),
+		Round:       f.League.Round,
+	}
+
+	if err := im.store.UpsertMatch(ctx, m); err != nil {
+		return teamsAdded, fmt.Errorf("upsert fixture %d: %w", f.Fixture.ID, err)
+	}
+	return teamsAdded, nil
 }
 
 // resolveOrFetch resolves a team by external ID or name, auto-fetching from the
@@ -231,17 +411,24 @@ type StandingsSummary struct {
 //   - at least one finished match exists in the stage
 //   - every finished match has events_fetched=true  (bypass with force=true)
 //
-// If zones haven't been seeded yet for this stage, default zones are created
-// before the aggregation runs (only for known league types like Série A).
+// Transitions (qualification/relegation) defined in league.Transitions are
+// seeded into stage_transitions + standing_zones before aggregation runs.
 func (im *Importer) ImportStandings(ctx context.Context, league LeagueConfig, season int, force bool) (StandingsSummary, error) {
 	summary := StandingsSummary{League: league.Name, Season: season}
 
-	stageID, err := im.store.EnsureLeagueSeason(ctx, league.Name, league.Slug, season, league.Tier, league.CountryCode)
+	stageID, err := im.store.EnsureLeagueSeason(ctx, league, season)
 	if err != nil {
 		return summary, fmt.Errorf("ensure season: %w", err)
 	}
 
-	// ── Guard ────────────────────────────────────────────────────────────────
+	// ── Group-stage leagues: fetch standings from api-football directly ──
+	// Bypasses the "finished matches" guard — groups are provided by the
+	// external API and are valid even before any matches are played.
+	if league.HasGroups {
+		return im.importGroupStandings(ctx, league, season, stageID, summary)
+	}
+
+	// ── Guard (regular leagues only) ──────────────────────────────────────
 	finished, missingEvents, err := im.store.StandingsCheck(ctx, stageID)
 	if err != nil {
 		return summary, fmt.Errorf("standings check: %w", err)
@@ -260,15 +447,13 @@ func (im *Importer) ImportStandings(ctx context.Context, league LeagueConfig, se
 		return summary, nil
 	}
 
-	// ── Seed zones (once) if this is a known league ───────────────────────
-	zones := leagueZones(league.ID)
-	if len(zones) > 0 {
-		if err := im.store.EnsureZones(ctx, stageID, zones); err != nil {
-			return summary, fmt.Errorf("ensure zones: %w", err)
+	// ── Regular league: seed transitions/zones then compute from match results ──
+	if len(league.Transitions) > 0 {
+		if err := im.store.EnsureTransitions(ctx, stageID, league.Transitions); err != nil {
+			return summary, fmt.Errorf("ensure transitions: %w", err)
 		}
 	}
 
-	// ── Aggregate ─────────────────────────────────────────────────────────
 	n, err := im.store.AggregateStandings(ctx, stageID)
 	if err != nil {
 		return summary, fmt.Errorf("aggregate standings: %w", err)
@@ -277,12 +462,119 @@ func (im *Importer) ImportStandings(ctx context.Context, league LeagueConfig, se
 	return summary, nil
 }
 
-// leagueZones returns the default standing zones for known api-football league IDs.
-// Returns nil for leagues that don't use a simple league-table format.
-func leagueZones(leagueID int) []ZoneDef {
+// importGroupStandings fetches pre-computed group standings from api-football
+// and persists them. Used for tournaments with an api-football standings
+// endpoint (Copa do Mundo, Copa América, UEFA groups, etc.).
+func (im *Importer) importGroupStandings(
+	ctx context.Context,
+	league LeagueConfig,
+	season int,
+	stageID string,
+	summary StandingsSummary,
+) (StandingsSummary, error) {
+	// Seed group zones once
+	zones := groupLeagueZones(league.ID)
+	if len(zones) > 0 {
+		if err := im.store.EnsureGroupZones(ctx, stageID, zones); err != nil {
+			return summary, fmt.Errorf("ensure group zones: %w", err)
+		}
+	}
+
+	groups, err := im.client.GroupStandings(ctx, league.ID, season)
+	if err != nil {
+		return summary, fmt.Errorf("fetch group standings: %w", err)
+	}
+	if len(groups) == 0 {
+		summary.Skipped = true
+		summary.Reason = "api-football returned no standings yet — tournament may not have started"
+		return summary, nil
+	}
+
+	// Flatten into group rows and ranking rows separately.
+	// Groups A-L go through the full upsert.
+	// "Ranking of third-placed teams" only updates wc_rank — it must NOT
+	// overwrite the group_name / rank_in_group of teams already in their groups.
+	var groupRows []GroupTeamStanding
+	var rankingRows []GroupTeamStanding
+	for _, group := range groups {
+		for _, t := range group {
+			gf := 0
+			ga := 0
+			if t.All.Goals.Home != nil {
+				gf = *t.All.Goals.Home
+			}
+			if t.All.Goals.Away != nil {
+				ga = *t.All.Goals.Away
+			}
+			form := make([]string, 0, len(t.Form))
+			for _, c := range t.Form {
+				switch c {
+				case 'W':
+					form = append(form, "W")
+				case 'D':
+					form = append(form, "D")
+				case 'L':
+					form = append(form, "L")
+				}
+			}
+			row := GroupTeamStanding{
+				GroupName:    t.Group,
+				RankInGroup:  t.Rank,
+				TeamAPIID:    t.Team.ID,
+				TeamName:     t.Team.Name,
+				Played:       t.All.Played,
+				Wins:         t.All.Win,
+				Draws:        t.All.Draw,
+				Losses:       t.All.Lose,
+				GoalsFor:     gf,
+				GoalsAgainst: ga,
+				Points:       t.Points,
+				Form:         form,
+			}
+			if t.Group == "Ranking of third-placed teams" {
+				rankingRows = append(rankingRows, row)
+			} else {
+				groupRows = append(groupRows, row)
+			}
+		}
+	}
+
+	n, err := im.store.UpsertGroupStandings(ctx, stageID, groupRows)
+	if err != nil {
+		return summary, fmt.Errorf("upsert group standings: %w", err)
+	}
+	summary.Teams = n
+
+	// Update wc_rank for 3rd-place teams from the ranking section.
+	if len(rankingRows) > 0 {
+		if err := im.store.UpdateWCRanks(ctx, stageID, rankingRows); err != nil {
+			return summary, fmt.Errorf("update wc_ranks: %w", err)
+		}
+	}
+
+	return summary, nil
+}
+
+// ─── Standing zones per league ────────────────────────────────────────────────
+// Regular-league zones are now defined inline in each LeagueConfig.Transitions
+// and seeded via EnsureTransitions(). Only group-stage zones remain here because
+// they require a different scope ('group' vs 'overall') and aren't linked to
+// outbound stage_transitions in the same way.
+
+// WorldCupGroupZones are the per-group zones for Copa do Mundo 2026 (48 teams,
+// 12 groups of 4). Top 2 advance automatically; 8 best 3rd-place also advance.
+var WorldCupGroupZones = []ZoneDef{
+	{Name: "Classificados", From: 1, To: 2, Color: "#00C896"},
+	{Name: "Possível Classificação", From: 3, To: 3, Color: "#FACC15"},
+	{Name: "Eliminados", From: 4, To: 4, Color: "#FF4D4D"},
+}
+
+// groupLeagueZones returns group-scoped zones for group-stage competitions.
+// These are applied against rank_in_group, not rank_overall.
+func groupLeagueZones(leagueID int) []ZoneDef {
 	switch leagueID {
-	case 71: // Brasileirão Série A
-		return BrasileiraoSerieAZones
+	case 1: // FIFA World Cup
+		return WorldCupGroupZones
 	}
 	return nil
 }
@@ -307,7 +599,7 @@ func (im *Importer) ImportMatchEvents(ctx context.Context, league LeagueConfig, 
 	reqsBefore := im.client.RequestCount()
 	summary := EventsSummary{League: league.Name, Season: season}
 
-	stageID, err := im.store.EnsureLeagueSeason(ctx, league.Name, league.Slug, season, league.Tier, league.CountryCode)
+	stageID, err := im.store.EnsureLeagueSeason(ctx, league, season)
 	if err != nil {
 		return summary, fmt.Errorf("ensure season: %w", err)
 	}
@@ -522,6 +814,45 @@ func mapStatus(short string) string {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// ─── Live polling ──────────────────────────────────────────────────────────────
+
+// LiveSummary is returned by one tick of PollLive.
+type LiveSummary struct {
+	Fixtures int
+	Updated  int
+}
+
+// PollLive fetches all currently live fixtures from api-football (/fixtures?live=all),
+// upserts score + clock + status into the DB, and returns a summary.
+// Intended to be called in a tight loop (every 30s) from a long-running process.
+func (im *Importer) PollLive(ctx context.Context) (LiveSummary, error) {
+	fixtures, err := im.client.LiveFixtures(ctx)
+	if err != nil {
+		return LiveSummary{}, fmt.Errorf("live fixtures: %w", err)
+	}
+
+	var updated int
+	for _, f := range fixtures {
+		stageID, compID, err := im.store.StageAndCompForFixture(ctx, f.Fixture.ID)
+		if err != nil || stageID == "" {
+			// Match not yet in DB — skip; will be imported on next full fixtures run.
+			continue
+		}
+		// processFixture updates status/score/clock; force skipStats=true since
+		// mid-game stats are noisy and we save that quota for post-match.
+		saved := im.skipStats
+		im.skipStats = true
+		_, err = im.processFixture(ctx, f, stageID, compID)
+		im.skipStats = saved
+		if err != nil {
+			slog.Warn("live: processFixture failed", "fixture_id", f.Fixture.ID, "err", err)
+			continue
+		}
+		updated++
+	}
+	return LiveSummary{Fixtures: len(fixtures), Updated: updated}, nil
+}
 
 // ─── Quota helpers ─────────────────────────────────────────────────────────────
 

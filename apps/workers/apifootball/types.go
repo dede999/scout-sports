@@ -107,6 +107,33 @@ type PlayerRef struct {
 	Name string `json:"name"`
 }
 
+// ─── Standings ────────────────────────────────────────────────────────────────
+
+// StandingsResponseItem is the top-level item inside the "response" array for
+// GET /standings. api-football wraps group arrays in a nested structure.
+type StandingsResponseItem struct {
+	League struct {
+		// Standings is a slice-of-slices: one inner slice per group.
+		Standings [][]TeamStandingItem `json:"standings"`
+	} `json:"league"`
+}
+
+// TeamStandingItem is one team row inside a group standings array.
+type TeamStandingItem struct {
+	Rank   int     `json:"rank"`
+	Team   TeamRef `json:"team"`
+	Points int     `json:"points"`
+	Group  string  `json:"group"` // "Group A", "Group B", …
+	Form   string  `json:"form"`  // e.g. "WWDLL"
+	All    struct {
+		Played int       `json:"played"`
+		Win    int       `json:"win"`
+		Draw   int       `json:"draw"`
+		Lose   int       `json:"lose"`
+		Goals  GoalsInfo `json:"goals"`
+	} `json:"all"`
+}
+
 // ─── Stat keys ────────────────────────────────────────────────────────────────
 
 // Known stat type keys returned by api-football
