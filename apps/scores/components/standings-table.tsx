@@ -233,7 +233,8 @@ function wcRankColor(wc_rank: number): string {
 }
 
 function GroupCard({ groupName, rows }: { groupName: string | null; rows: Standing[] }) {
-  const zoned = groupByZone(rows);
+  const sorted = [...rows].sort((a, b) => (a.rank_in_group ?? 99) - (b.rank_in_group ?? 99));
+  const zoned = groupByZone(sorted);
   return (
     <div className="bg-ink rounded-xl overflow-hidden">
       {groupName && (
@@ -358,7 +359,9 @@ export function StandingsTable({ standings, layout = "stacked" }: {
                         </span>
                       </td>
                     </tr>,
-                    ...groupByZone(rows).flatMap(group =>
+                    ...groupByZone(
+                      [...rows].sort((a, b) => (a.rank_in_group ?? 99) - (b.rank_in_group ?? 99))
+                    ).flatMap(group =>
                       group.rows.map((s, ri) => (
                         <LeagueRow
                           key={s.id}
