@@ -15,6 +15,9 @@
 //	# Import match events (goals, cards) for already-imported seasons:
 //	apifootball --mode=events --from=2010 --to=2016
 //
+//	# Fill events for ALL unprocessed matches across every league (newest first):
+//	apifootball --mode=events-all --rate=450 --workers=14
+//
 //	# Recompute athlete_season_stats from existing match_events (no API calls):
 //	apifootball --mode=rebuild-stats
 //
@@ -60,6 +63,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -91,7 +95,8 @@ func main() {
 	dbURL := mustEnv("DATABASE_URL")
 
 	var leagues []apifootball.LeagueConfig
-	if *mode != "rebuild-stats" && *leagueIDs == "" {
+	noLeaguePicker := *mode == "rebuild-stats" || *mode == "events-all"
+	if !noLeaguePicker && *leagueIDs == "" {
 		var err error
 		leagues, err = selectLeagues()
 		if err != nil {
@@ -277,6 +282,70 @@ func main() {
 		fmt.Printf("   standings rows : %d\n", standingsWritten)
 		fmt.Printf("   total requests : %d\n", client.RequestCount())
 		fmt.Printf("   elapsed        : %s\n", elapsed)
+		return
+	}
+
+	// ─── events-all: cross-league parallel fill ───────────────────────────────
+	// Queries every finished match in the DB with events_fetched=false, newest
+	// first. No league picker — works across all imported leagues at once.
+	if *mode == "events-all" {
+		matches, err := store.UnprocessedEventMatches(ctx)
+		if err != nil {
+			slog.Error("query unprocessed matches", "error", err)
+			os.Exit(1)
+		}
+		if len(matches) == 0 {
+			fmt.Println("no unprocessed matches — nothing to do")
+			return
+		}
+		fmt.Printf("fetching events for %d matches with %d workers\n", len(matches), *workers)
+
+		work := make(chan apifootball.MatchWork, 50)
+		go func() {
+			defer close(work)
+			for _, m := range matches {
+				work <- m
+			}
+		}()
+
+		var (
+			wg          sync.WaitGroup
+			totalEvents atomic.Int64
+			processed   atomic.Int64
+			quotaDone   atomic.Bool
+		)
+		total := int64(len(matches))
+
+		for i := 0; i < *workers; i++ {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
+				for m := range work {
+					if quotaDone.Load() || stop.Load() {
+						return
+					}
+					n, err := imp.ProcessOneMatchEvents(ctx, m)
+					if err == apifootball.ErrQuotaExceeded {
+						quotaDone.Store(true)
+						slog.Warn("quota exceeded — worker stopping", "worker", id)
+						return
+					}
+					totalEvents.Add(int64(n))
+					done := processed.Add(1)
+					fmt.Printf("\r  %d/%d │ %d events │ %d req",
+						done, total, totalEvents.Load(), client.RequestCount())
+				}
+			}(i)
+		}
+		wg.Wait()
+		fmt.Printf("\n\ndone: %d/%d matches, %d events, %d API requests — elapsed: %s\n",
+			processed.Load(), total, totalEvents.Load(), client.RequestCount(),
+			time.Since(startTime).Round(time.Second))
+
+		if quotaDone.Load() {
+			fmt.Println("stopped early: daily quota exhausted — re-run tomorrow")
+			os.Exit(2)
+		}
 		return
 	}
 

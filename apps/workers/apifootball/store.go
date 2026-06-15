@@ -430,7 +430,7 @@ func (s *Store) UnprocessedEventMatches(ctx context.Context) ([]MatchWork, error
 		WHERE status = 'finished'
 		  AND events_fetched = false
 		  AND external_id LIKE 'apifootball:%'
-		ORDER BY scheduled_at ASC
+		ORDER BY scheduled_at DESC
 	`)
 	if err != nil {
 		return nil, err
