@@ -18,6 +18,9 @@
 //	# Fill events for ALL unprocessed matches across every league (newest first):
 //	apifootball --mode=events-all --rate=450 --workers=14
 //
+//	# Show api-football plan tiers and the --rate value to use for each:
+//	apifootball --mode=plan-info
+//
 //	# Recompute athlete_season_stats from existing match_events (no API calls):
 //	apifootball --mode=rebuild-stats
 //
@@ -75,13 +78,13 @@ import (
 
 func main() {
 	var (
-		mode      = flag.String("mode", "historical", "historical | events | standings | rebuild-stats | estimate | live")
+		mode      = flag.String("mode", "historical", "historical | events | events-all | standings | rebuild-stats | estimate | live | plan-info")
 		season    = flag.Int("season", 0, "single season to import (overrides --from/--to)")
 		from      = flag.Int("from", 2012, "first season of a range")
 		to        = flag.Int("to", time.Now().Year(), "last season of a range (inclusive)")
 		skipStats = flag.Bool("skip-stats", false, "skip per-match statistics API calls (saves quota)")
 		leagueIDs = flag.String("leagues", "", "comma-separated api-football league IDs (omit for interactive picker)")
-		rate      = flag.Int("rate", 30, "API requests per minute (30 for Pro plan, 10 for Free)")
+		rate      = flag.Int("rate", 30, "API requests per minute — see --mode=plan-info for values per plan tier")
 		workers   = flag.Int("workers", 15, "concurrent fixture processors (default 15)")
 		force     = flag.Bool("force", false, "for --mode=standings: skip the events-fetched guard")
 	)
@@ -107,6 +110,12 @@ func main() {
 		leagues = resolveLeagues(*leagueIDs)
 	}
 	fromYear, toYear := resolveRange(*season, *from, *to)
+
+	// ─── Plan info (no API/DB needed) ────────────────────────────────────────
+	if *mode == "plan-info" {
+		fmt.Println(planInfoText())
+		return
+	}
 
 	// ─── Estimate mode ────────────────────────────────────────────────────────
 	if *mode == "estimate" {
@@ -162,6 +171,9 @@ func main() {
 	client := apifootball.NewClient(apiKey, *rate)
 	store := apifootball.NewStore(db)
 	imp := apifootball.NewImporter(client, store, *skipStats, *workers, &stop)
+
+	fmt.Printf("rate: %d req/min — %s  (run --mode=plan-info for tier details)\n",
+		*rate, ratePlanHint(*rate))
 
 	startTime := time.Now()
 
@@ -478,6 +490,44 @@ func resolveLeague(id int) apifootball.LeagueConfig {
 			Slug: fmt.Sprintf("league-%d", id),
 			Tier: 1,
 		}
+	}
+}
+
+func planInfoText() string {
+	return `api-football plan tiers and --rate values
+==========================================
+
+  Plan        req/day   req/min   --rate   --workers (events-all)
+  ──────────  ────────  ────────  ───────  ──────────────────────
+  Free            100        10      10         1
+  Starter       3 000        30      30         3
+  Basic         7 500        30      30         3
+  Standard     15 000        30      30         3
+  Pro          30 000       450     450        14
+  Ultra        60 000       450     450        14
+
+Notes:
+  • --workers should stay at or below floor(rate/2) so workers don't
+    pile up waiting on the serialised rate limiter.
+  • On the Free plan use --workers=1; the 100 req/day limit means a
+    full Brasileirão season (380 fixtures + stats) takes 4 days.
+  • Quota resets at midnight UTC. --mode=events-all exits with code 2
+    when the daily limit is hit so you can cron-restart tomorrow.
+  • Check your remaining quota at: https://dashboard.api-football.com
+`
+}
+
+// ratePlanHint returns a short string describing the plan tier for a given rate.
+func ratePlanHint(rate int) string {
+	switch {
+	case rate <= 10:
+		return "Free (100 req/day)"
+	case rate <= 30:
+		return "Starter/Basic/Standard (up to 15 000 req/day)"
+	case rate <= 450:
+		return "Pro/Ultra (up to 60 000 req/day)"
+	default:
+		return fmt.Sprintf("custom (%d req/min)", rate)
 	}
 }
 
