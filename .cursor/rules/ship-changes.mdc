@@ -1,0 +1,13 @@
+---
+description: Ship Scout changes with atomic commits and CI verification before push
+alwaysApply: true
+---
+
+When implementing requested changes in this repo:
+
+1. **Atomic commits** — one deployable unit per commit (see `CLAUDE.md`)
+2. **Pre-commit** — `go build/vet/test` for Go changes; `npm run type-check` + tests for TS changes
+3. **Pre-push** — run full CI mirror from `.github/workflows/ci.yml` before `git push`
+4. **Push by default** — after all tasks are committed and CI checks pass, push unless the user said not to
+
+Never skip git hooks. Never force-push to main/master.
