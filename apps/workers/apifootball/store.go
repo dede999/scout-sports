@@ -418,19 +418,24 @@ type MatchWork struct {
 	FixtureID int // api-football fixture ID
 	HomeTeam  string
 	AwayTeam  string
+	Label     string // "Home vs Away (YYYY-MM-DD)" — for progress display only
 }
 
 // UnprocessedEventMatches returns all finished matches across every stage that
-// still need event data (events_fetched = false). Results are ordered oldest
-// first so the pool makes steady forward progress.
+// still need event data (events_fetched = false). Results are ordered newest
+// first so the most relevant matches are filled when quota runs out mid-run.
 func (s *Store) UnprocessedEventMatches(ctx context.Context) ([]MatchWork, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT id, external_id, home_team_id, away_team_id
-		FROM matches
-		WHERE status = 'finished'
-		  AND events_fetched = false
-		  AND external_id LIKE 'apifootball:%'
-		ORDER BY scheduled_at DESC
+		SELECT m.id, m.external_id, m.home_team_id, m.away_team_id,
+		       ht.name, at.name,
+		       to_char(m.scheduled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')
+		FROM matches m
+		JOIN teams ht ON ht.id = m.home_team_id
+		JOIN teams at ON at.id = m.away_team_id
+		WHERE m.status = 'finished'
+		  AND m.events_fetched = false
+		  AND m.external_id LIKE 'apifootball:%'
+		ORDER BY m.scheduled_at DESC
 	`)
 	if err != nil {
 		return nil, err
@@ -440,8 +445,8 @@ func (s *Store) UnprocessedEventMatches(ctx context.Context) ([]MatchWork, error
 	var out []MatchWork
 	for rows.Next() {
 		var w MatchWork
-		var extID string
-		if err := rows.Scan(&w.MatchID, &extID, &w.HomeTeam, &w.AwayTeam); err != nil {
+		var extID, homeName, awayName, date string
+		if err := rows.Scan(&w.MatchID, &extID, &w.HomeTeam, &w.AwayTeam, &homeName, &awayName, &date); err != nil {
 			return nil, err
 		}
 		parts := strings.SplitN(extID, ":", 2)
@@ -453,6 +458,7 @@ func (s *Store) UnprocessedEventMatches(ctx context.Context) ([]MatchWork, error
 			continue
 		}
 		w.FixtureID = fid
+		w.Label = homeName + " vs " + awayName + " (" + date + ")"
 		out = append(out, w)
 	}
 	return out, rows.Err()

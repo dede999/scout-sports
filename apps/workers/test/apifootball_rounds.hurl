@@ -72,7 +72,6 @@ season: 2024
 
 HTTP 200
 
-
 GET https://v3.football.api-sports.io/fixtures/rounds
 x-apisports-key: {{API_KEY}}
 [QueryStringParams]
