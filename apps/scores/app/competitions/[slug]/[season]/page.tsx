@@ -367,13 +367,17 @@ export default async function CompetitionPage({ params, searchParams }: Props) {
   ]);
 
   const isGroupStage   = standings.some(s => s.group_name);
-  const hasLeagueTable = standings.length > 0 && !isGroupStage;
+  const seasonStarted  =
+    cs.matches_with_score > 0 ||
+    standings.some(s => s.played > 0);
+  const showStandings  = seasonStarted && standings.length > 0;
+  const hasLeagueTable = showStandings && !isGroupStage;
   const hasBracket     = rounds.length > 0;
 
   // Resolve active tab from URL param, falling back to the most relevant tab.
   const activeTab: PageTab =
     tab === "bracket" && hasBracket  ? "bracket"   :
-    tab === "grupos"  && isGroupStage ? "standings" : // "standings" renders the group grid
+    tab === "grupos"  && isGroupStage ? "standings" :
     tab === "stats"                   ? "stats"     :
     hasLeagueTable                    ? "standings" :
     isGroupStage                      ? "standings" :
@@ -386,7 +390,7 @@ export default async function CompetitionPage({ params, searchParams }: Props) {
       competition_id: cs.id,
       status: "scheduled",
       order: "asc",
-      limit: standings.length === 0 ? 48 : 6,
+      limit: seasonStarted ? 6 : 48,
     }),
     fetchMatches({
       competition_id: cs.id,
@@ -417,8 +421,13 @@ export default async function CompetitionPage({ params, searchParams }: Props) {
       <StatsTab scorers={scorers} cards={cards} standings={standings} />
     ) : activeTab === "bracket" ? (
       <KnockoutView rounds={rounds} />
-    ) : standings.length === 0 && upcomingFixtures.length > 0 ? (
+    ) : !showStandings && upcomingFixtures.length > 0 ? (
       <UpcomingFixtures matches={upcomingFixtures} />
+    ) : !showStandings ? (
+      <div className="py-12 flex flex-col items-center gap-2 text-center">
+        <p className="text-frost/40 text-sm">Temporada ainda não iniciada.</p>
+        <p className="text-frost/25 text-xs">A classificação aparece após a primeira rodada.</p>
+      </div>
     ) : isGroupStage ? (
       <StandingsTable standings={standings} layout="grid" />
     ) : (
@@ -456,6 +465,7 @@ export default async function CompetitionPage({ params, searchParams }: Props) {
           {cs.seasons.length > 1 && (
             <div className="shrink-0">
               <SeasonDropdown
+                key={season}
                 slug={slug}
                 current={season}
                 seasons={cs.seasons}
@@ -493,7 +503,7 @@ export default async function CompetitionPage({ params, searchParams }: Props) {
       )}
 
       {/* Two-column layout: tabs + aside */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-8 items-start">
         {/* Main column */}
         <div className="space-y-6">
           {/* Tab bar */}
@@ -507,7 +517,7 @@ export default async function CompetitionPage({ params, searchParams }: Props) {
                     : "text-frost/50 hover:text-frost hover:bg-white/5"
                 }`}
               >
-                {isGroupStage ? "Fase de Grupos" : "Classificação"}
+                {isGroupStage ? (seasonStarted ? "Fase de Grupos" : "Calendário") : "Classificação"}
               </Link>
             )}
             {hasBracket && (
@@ -539,29 +549,28 @@ export default async function CompetitionPage({ params, searchParams }: Props) {
         </div>
 
         {/* Aside */}
-        <aside className="space-y-8">
+        <aside className="sticky top-8 self-start space-y-8">
           {recentMatches.length > 0 && (
             <div>
               <h3 className="text-frost/45 text-xs font-semibold uppercase tracking-wider mb-3 px-1">
                 Últimas Partidas
               </h3>
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {recentMatches.map(m => (
-                  <MatchCard key={m.id} match={m} />
+                  <MatchCard key={m.id} match={m} compact />
                 ))}
               </div>
             </div>
           )}
 
-          {/* Only show upcoming in aside when standings exist (otherwise it's already in main area) */}
           {upcomingFixtures.length > 0 && standings.length > 0 && (
             <div>
               <h3 className="text-frost/45 text-xs font-semibold uppercase tracking-wider mb-3 px-1">
                 Próximas Partidas
               </h3>
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {upcomingFixtures.map(m => (
-                  <MatchCard key={m.id} match={m} />
+                  <MatchCard key={m.id} match={m} compact />
                 ))}
               </div>
             </div>
