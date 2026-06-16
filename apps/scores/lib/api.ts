@@ -64,7 +64,10 @@ export async function fetchTopCards(slug: string, season: number, limit = 10): P
 }
 
 export async function fetchCompetitions(): Promise<CompetitionMeta[]> {
-  return (await get<CompetitionMeta[]>("/v1/competitions", { next: { revalidate: 3600 } })) ?? [];
+  const cache = process.env.NODE_ENV === "development"
+    ? { cache: "no-store" as const }
+    : { next: { revalidate: 3600 } };
+  return (await get<CompetitionMeta[]>("/v1/competitions", cache)) ?? [];
 }
 
 export async function fetchRounds(slug: string, season: number): Promise<KnockoutRound[]> {

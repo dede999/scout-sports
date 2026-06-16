@@ -71,7 +71,7 @@ function NavDropdown({ label, items }: { label: string; items: CompetitionMeta[]
         <div className="absolute left-0 top-full mt-1.5 z-50 bg-ink border border-white/8 rounded-xl shadow-2xl py-1.5 min-w-[200px]">
           {items.map(c => (
             <Link
-              key={c.slug}
+              key={c.id}
               href={competitionHref(c)}
               onClick={() => setOpen(false)}
               className="flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-frost/70 hover:text-frost hover:bg-white/5 transition-colors"

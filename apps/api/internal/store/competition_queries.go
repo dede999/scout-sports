@@ -33,11 +33,12 @@ const sqlCompetitionSeasons = `
 `
 
 const sqlCompetitionListAll = `
-	SELECT c.id, c.name, c.slug, c.country_code, c.tier,
+	SELECT MIN(c.id::text)::uuid AS id, MIN(c.name) AS name, c.slug,
+	       MIN(c.country_code) AS country_code, MIN(c.tier) AS tier,
 	       MAX(c.season) AS latest_season
 	FROM competitions c
-	GROUP BY c.id, c.name, c.slug, c.country_code, c.tier
-	ORDER BY c.tier, c.name
+	GROUP BY c.slug
+	ORDER BY MIN(c.tier), MIN(c.name)
 `
 
 // sqlCompetitionRounds fetches knockout matches for a competition+season.
