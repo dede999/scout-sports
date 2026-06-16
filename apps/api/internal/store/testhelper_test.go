@@ -9,10 +9,12 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
 )
 
 // testPool is the shared pool for all store integration tests.
@@ -30,6 +32,11 @@ func runTests(m *testing.M) int {
 		postgres.WithDatabase("scout_test"),
 		postgres.WithUsername("scout"),
 		postgres.WithPassword("scout"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(60*time.Second),
+		),
 	)
 	if err != nil {
 		panic("start postgres container: " + err.Error())
@@ -47,11 +54,26 @@ func runTests(m *testing.M) int {
 	}
 	defer testPool.Close()
 
+	if err := waitForDB(ctx, testPool); err != nil {
+		panic("postgres ping: " + err.Error())
+	}
+
 	if err := applyMigrations(ctx, testPool); err != nil {
 		panic("migrations: " + err.Error())
 	}
 
 	return m.Run()
+}
+
+func waitForDB(ctx context.Context, pool *pgxpool.Pool) error {
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := pool.Ping(ctx); err == nil {
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return fmt.Errorf("postgres not ready after 30s")
 }
 
 // cleanupTables registers a t.Cleanup that DELETEs all rows from the given
@@ -95,7 +117,7 @@ func applyMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", f, err)
 		}
-		sql := stripGooseMarkers(string(raw))
+		sql := gooseUpSQL(string(raw))
 		if strings.TrimSpace(sql) == "" {
 			continue
 		}
@@ -106,8 +128,32 @@ func applyMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	return nil
 }
 
+// gooseUpSQL extracts only the Up section from a goose migration file.
+func gooseUpSQL(raw string) string {
+	var sb strings.Builder
+	inUp := false
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, "-- +goose Up"):
+			inUp = true
+		case strings.HasPrefix(trimmed, "-- +goose Down"):
+			return sb.String()
+		case !inUp:
+			continue
+		case strings.HasPrefix(trimmed, "-- +goose StatementBegin"),
+			strings.HasPrefix(trimmed, "-- +goose StatementEnd"):
+			continue
+		default:
+			sb.WriteString(line)
+			sb.WriteByte('\n')
+		}
+	}
+	return sb.String()
+}
+
 // stripGooseMarkers removes goose directive comment lines so the remaining SQL
-// can be executed as a single Exec call.
+// can be executed as a single Exec call. Deprecated: use gooseUpSQL instead.
 func stripGooseMarkers(sql string) string {
 	var sb strings.Builder
 	for _, line := range strings.Split(sql, "\n") {
