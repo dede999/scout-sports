@@ -110,7 +110,7 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, matchID string) {
 
 	defer func() {
 		h.unsubscribe(matchID, c)
-		conn.Close()
+		_ = conn.Close()
 		slog.Info("ws client disconnected", "match_id", matchID)
 	}()
 
@@ -135,7 +135,7 @@ func writePump(conn *websocket.Conn, c *client) {
 	ticker := time.NewTicker(pingPeriod)
 	defer func() {
 		ticker.Stop()
-		conn.Close()
+		_ = conn.Close()
 	}()
 	for {
 		select {
