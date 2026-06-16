@@ -545,9 +545,11 @@ func (im *Importer) importGroupStandings(
 	}
 	summary.Teams = n
 
-	// Update wc_rank for 3rd-place teams from the ranking section.
-	if len(rankingRows) > 0 {
-		if err := im.store.UpdateWCRanks(ctx, stageID, rankingRows); err != nil {
+	// Update wc_rank for 3rd-place teams — sequential 1..n after stable sort.
+	merged := buildThirdPlaceRanking(rankingRows, groupRows)
+	if len(merged) > 0 {
+		assignSequentialWCRanks(merged)
+		if err := im.store.UpdateWCRanks(ctx, stageID, merged); err != nil {
 			return summary, fmt.Errorf("update wc_ranks: %w", err)
 		}
 	}
