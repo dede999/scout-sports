@@ -193,6 +193,18 @@ func (s *Store) EnsureTeam(ctx context.Context, apiTeamID int, name, country, lo
 	return teamID, nil
 }
 
+// UpdateCrestIfEmpty sets crest_url when the team has none and logoURL is non-empty.
+func (s *Store) UpdateCrestIfEmpty(ctx context.Context, teamID, logoURL string) error {
+	if logoURL == "" {
+		return nil
+	}
+	_, err := s.db.Exec(ctx, `
+		UPDATE teams SET crest_url = $2
+		WHERE id = $1 AND (crest_url IS NULL OR crest_url = '')
+	`, teamID, logoURL)
+	return err
+}
+
 // abbreviate returns exactly a 3-char uppercase abbreviation from a team name.
 // Single-word → first 3 letters ("Mexico" → "MEX", "Brazil" → "BRA").
 // Multi-word  → initials up to 3; if still short, fills from the last word.

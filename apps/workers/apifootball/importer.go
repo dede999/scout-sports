@@ -393,6 +393,21 @@ func (im *Importer) resolveOrFetch(ctx context.Context, apiID int, name string) 
 	return id, true, nil
 }
 
+// backfillTeamCrest fetches logo from api-football when the DB row has no crest_url.
+func (im *Importer) backfillTeamCrest(ctx context.Context, apiID int, name string) {
+	teamID, err := im.store.ResolveTeam(ctx, apiID, name)
+	if err != nil || teamID == "" {
+		return
+	}
+	teamData, err := im.client.Team(ctx, apiID)
+	if err != nil || teamData == nil || teamData.Team.Logo == "" {
+		return
+	}
+	if err := im.store.UpdateCrestIfEmpty(ctx, teamID, teamData.Team.Logo); err != nil {
+		slog.Warn("crest backfill failed", "team", name, "api_id", apiID, "error", err)
+	}
+}
+
 // ─── Standings import ──────────────────────────────────────────────────────────
 
 // StandingsSummary reports what happened during ImportStandings.
@@ -536,6 +551,17 @@ func (im *Importer) importGroupStandings(
 			} else {
 				groupRows = append(groupRows, row)
 			}
+		}
+	}
+
+	seenCrest := make(map[int]struct{})
+	for _, rows := range [][]GroupTeamStanding{groupRows, rankingRows} {
+		for _, r := range rows {
+			if _, ok := seenCrest[r.TeamAPIID]; ok {
+				continue
+			}
+			seenCrest[r.TeamAPIID] = struct{}{}
+			im.backfillTeamCrest(ctx, r.TeamAPIID, r.TeamName)
 		}
 	}
 
