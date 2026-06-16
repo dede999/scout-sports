@@ -320,11 +320,17 @@ func main() {
 			}
 		}()
 
+		const (
+			rateCooldown    = 65 * time.Second // wait for the 1-min window to reset
+			maxRateLimitHits = 5               // stop after this many consecutive 429s
+		)
+
 		var (
-			wg          sync.WaitGroup
-			totalEvents atomic.Int64
-			processed   atomic.Int64
-			quotaDone   atomic.Bool
+			wg             sync.WaitGroup
+			totalEvents    atomic.Int64
+			processed      atomic.Int64
+			quotaDone      atomic.Bool
+			rateLimitHits  atomic.Int32
 		)
 		total := int64(len(matches))
 
@@ -337,15 +343,26 @@ func main() {
 						return
 					}
 					n, err := imp.ProcessOneMatchEvents(ctx, m)
-					if err == apifootball.ErrQuotaExceeded {
+					switch err {
+					case apifootball.ErrQuotaExceeded:
 						quotaDone.Store(true)
-						slog.Warn("quota exceeded — worker stopping", "worker", id)
+						slog.Warn("daily quota exhausted — stopping all workers", "worker", id)
 						return
+					case apifootball.ErrRateLimited:
+						hits := rateLimitHits.Add(1)
+						fmt.Printf("\n  [worker %d] rate limited (%d/%d) — cooling down %s then dropping\n",
+							id, hits, maxRateLimitHits, rateCooldown)
+						if hits >= maxRateLimitHits {
+							quotaDone.Store(true)
+							slog.Warn("rate limited too many times — stopping all workers", "hits", hits)
+						}
+						time.Sleep(rateCooldown)
+						return // drop this worker; remaining workers continue
 					}
 					totalEvents.Add(int64(n))
 					done := processed.Add(1)
-					fmt.Printf("\r  %d/%d │ %d events │ %d req",
-						done, total, totalEvents.Load(), client.RequestCount())
+					fmt.Printf("\r  %d/%d │ %-52s │ %d ev │ %d req",
+						done, total, m.Label, totalEvents.Load(), client.RequestCount())
 				}
 			}(i)
 		}
@@ -354,7 +371,11 @@ func main() {
 			processed.Load(), total, totalEvents.Load(), client.RequestCount(),
 			time.Since(startTime).Round(time.Second))
 
-		if quotaDone.Load() {
+		switch {
+		case quotaDone.Load() && rateLimitHits.Load() >= maxRateLimitHits:
+			fmt.Println("stopped early: rate limited too many times — try fewer --workers or a lower --rate")
+			os.Exit(2)
+		case quotaDone.Load():
 			fmt.Println("stopped early: daily quota exhausted — re-run tomorrow")
 			os.Exit(2)
 		}
@@ -494,41 +515,36 @@ func resolveLeague(id int) apifootball.LeagueConfig {
 }
 
 func planInfoText() string {
-	return `api-football plan tiers and --rate values
-==========================================
+	return `--rate and --workers for api-football
+======================================
 
-  Plan        req/day   req/min   --rate   --workers (events-all)
-  ──────────  ────────  ────────  ───────  ──────────────────────
-  Free            100        10      10         1
-  Starter       3 000        30      30         3
-  Basic         7 500        30      30         3
-  Standard     15 000        30      30         3
-  Pro          30 000       450     450        14
-  Ultra        60 000       450     450        14
+  --rate    req/min limit for your plan (check dashboard.api-football.com)
+  --workers number of concurrent event fetchers
 
-Notes:
-  • --workers should stay at or below floor(rate/2) so workers don't
-    pile up waiting on the serialised rate limiter.
-  • On the Free plan use --workers=1; the 100 req/day limit means a
-    full Brasileirão season (380 fixtures + stats) takes 4 days.
-  • Quota resets at midnight UTC. --mode=events-all exits with code 2
-    when the daily limit is hit so you can cron-restart tomorrow.
-  • Check your remaining quota at: https://dashboard.api-football.com
+How to pick --workers:
+  The rate limiter is serialised across all workers (one request slot
+  every 60/rate seconds). Extra workers beyond ~rate/10 just queue and
+  don't help throughput. Rule of thumb:
+
+    rate=10  → workers=1
+    rate=30  → workers=3
+    rate=450 → workers=14
+
+What happens when quota runs out:
+  api-football returns HTTP 200 with an errors.requests body instead of
+  429. The binary detects this, stops all workers, and exits with code 2
+  so a cron job can distinguish quota-stop from success. Quota resets at
+  midnight UTC — re-run tomorrow and it picks up where it left off.
 `
 }
 
-// ratePlanHint returns a short string describing the plan tier for a given rate.
+// ratePlanHint returns a one-line note about the chosen rate.
 func ratePlanHint(rate int) string {
-	switch {
-	case rate <= 10:
-		return "Free (100 req/day)"
-	case rate <= 30:
-		return "Starter/Basic/Standard (up to 15 000 req/day)"
-	case rate <= 450:
-		return "Pro/Ultra (up to 60 000 req/day)"
-	default:
-		return fmt.Sprintf("custom (%d req/min)", rate)
+	recommended := rate / 10
+	if recommended < 1 {
+		recommended = 1
 	}
+	return fmt.Sprintf("%d req/min (recommended --workers=%d)", rate, recommended)
 }
 
 func mustEnv(key string) string {

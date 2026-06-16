@@ -613,8 +613,8 @@ func (im *Importer) ProcessOneMatchEvents(ctx context.Context, m MatchWork) (eve
 
 	apiEvents, err := im.client.Events(ctx, m.FixtureID)
 	if err != nil {
-		if err == ErrQuotaExceeded {
-			return 0, ErrQuotaExceeded
+		if err == ErrQuotaExceeded || err == ErrRateLimited {
+			return 0, err
 		}
 		slog.Warn("events fetch failed — skipping", "fixture_id", m.FixtureID, "error", err)
 		return 0, nil

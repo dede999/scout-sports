@@ -20,6 +20,11 @@ const baseURL = "https://v3.football.api-sports.io"
 // exhausted. Callers should treat this as a terminal condition for the day.
 var ErrQuotaExceeded = errors.New("api-football: daily quota exceeded")
 
+// ErrRateLimited is returned on HTTP 429 (per-minute rate limit exceeded).
+// Unlike ErrQuotaExceeded this is transient — backing off and retrying after
+// ~60s is enough for the window to reset.
+var ErrRateLimited = errors.New("api-football: per-minute rate limit exceeded")
+
 // Client wraps the api-football v3 HTTP API with built-in rate limiting.
 // All methods are safe for concurrent use.
 type Client struct {
@@ -94,9 +99,9 @@ func (c *Client) get(ctx context.Context, path string, params map[string]string)
 		return nil, fmt.Errorf("api-football read body: %w", err)
 	}
 
-	// HTTP 429 = per-minute rate limit hit
+	// HTTP 429 = per-minute rate limit hit (transient)
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, ErrQuotaExceeded
+		return nil, ErrRateLimited
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("api-football: status %d for %s: %s", resp.StatusCode, path, body)
